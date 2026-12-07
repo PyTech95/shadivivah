@@ -1,0 +1,169 @@
+# ShadiVivah.com
+
+A complete matrimonial website: public site, member panel and admin panel.
+
+- **Frontend:** React 18 + Vite + React Router (`frontend/`)
+- **Backend:** Python FastAPI (`backend/`)
+- **Database:** MongoDB (Atlas or self-hosted)
+- **Payments:** Razorpay (UPI, cards, net banking)
+
+## What is included
+
+**Public site**
+- Animated home page: hanging marigold toran, falling petals, rotating rangoli, an illustrated mandap scene, sections that open on scroll, quick search, recently active profiles, browse by religion / community / mother tongue / city, plans, success stories
+- Real photos on the home page: upload them from Admin > Settings > Home page photos and the top banner becomes a photo slideshow with the search bar along the bottom
+- Advanced search: bride/groom, age, height, religion, community (caste), mother tongue, marital status, state, city, education, profession, income, diet, manglik, with photo, verified only, profile ID. Sorting, pagination, saved searches
+- Registration in 4 steps (legal age check: bride 18, groom 21), login with email or mobile
+- Membership plans page, success stories, contact form, help/FAQ, safety tips, privacy policy, terms
+
+**Member panel** (`/my`)
+- Dashboard, matches scored against partner preferences, interests (send / accept / decline / withdraw), shortlist, who viewed my profile, chat with accepted matches
+- Profile editing (basic, religion, education and work, family, about, partner preferences, contact), photos (up to 6, resized in the browser), privacy for photos and contact details, hide profile, delete profile, block and report
+- Free plan limit: a free member can open N full profiles (default 10), then sees the upgrade screen. Contact details and chat need a paid plan
+- Notifications
+
+**Admin panel** (`/admin`)
+- Dashboard: members, registrations chart, approvals waiting, paid members, revenue, reports, enquiries
+- Members: search, filter, approve / reject with reason / block, verified badge, show first in search, activate a plan by hand (cash or bank transfer), reset password, add or remove photos for a member, delete, CSV export
+- Approval queue for new profiles
+- Plans: add / edit / switch off; price, duration, contact views, chat, recommended
+- Payments, reports, success stories (publish / unpublish), enquiries
+- Settings: free profile views, free interests per day, **launch offer switch** (everything free for all members), approval on/off, site name and support details, home page photos, sample profiles
+
+## Try it in two minutes (no MongoDB needed)
+
+The zip already contains a built frontend (`frontend/dist`), and the backend falls back to a temporary in-memory database when `MONGO_URL` is not set.
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --port 8000
+```
+
+Open http://localhost:8000
+
+| Login | Email | Password |
+|---|---|---|
+| Member | demo@shadivivah.com | Demo@12345 |
+| Admin | admin@shadivivah.com | Admin@12345 |
+
+These two logins, the 36 sample profiles and test payments exist **only** in this in-memory mode. Data resets when the server restarts.
+
+## Development setup
+
+```bash
+# terminal 1: backend
+cd backend
+cp .env.example .env          # fill in MONGO_URL, JWT_SECRET, ADMIN_PASSWORD
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+
+# terminal 2: frontend (http://localhost:5173, forwards /api to :8000)
+cd frontend
+npm install
+npm run dev
+```
+
+## Configuration (`backend/.env`)
+
+| Variable | Purpose |
+|---|---|
+| `MONGO_URL` | MongoDB connection string. Empty = in-memory trial mode |
+| `DB_NAME` | Database name (default `shadivivah`) |
+| `JWT_SECRET` | Long random string for login tokens. Required in production |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin account, created on first start. If the password is empty, one is generated and printed once in the server log |
+| `CORS_ORIGINS` | Frontend origins allowed to call the API, comma separated. Only needed when the frontend is hosted separately |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay keys. Until they are set, plans can be activated by hand from the admin panel |
+| `PAYMENT_TEST_MODE` | `1` lets a plan be activated without payment, for testing. Keep `0` in production |
+| `SEED_SAMPLE_PROFILES` | `1` adds 36 sample profiles on first start of an empty database |
+| `DEMO_PASSWORD`, `SHOW_TRIAL_LOGINS` | Trial mode only. Password of the ready-made member login, and whether the login page shows the Trial logins helper. Set `SHOW_TRIAL_LOGINS=0` on a hosted review site |
+
+Frontend: `frontend/.env` with `VITE_API_URL=https://your-api-host` is only needed when the frontend is hosted separately from the backend.
+
+## Deployment
+
+**Option A: two services (static frontend + API)**
+1. Backend as a web service. Build: `pip install -r requirements.txt`. Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Root directory: `backend`. Add the `.env` values as environment variables, with `CORS_ORIGINS` set to the frontend URL.
+2. Frontend as a static site. Root directory: `frontend`. Build: `npm install && npm run build`. Publish directory: `dist`. Environment: `VITE_API_URL` = backend URL. Add a rewrite rule `/*` to `/index.html` (the `_redirects` file already does this on Netlify).
+
+**Option B: one Python service (how the review site on Render is set up)**
+- Runtime: Python. Build command: `pip install -r backend/requirements.txt`. Start command: `cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+- The built frontend (`frontend/dist`) is committed to the repo, so the service needs no Node. After changing the frontend run `npm run build` in `frontend/` and commit `dist`.
+- Without `MONGO_URL` the service runs in trial mode: data resets whenever the service restarts or goes to sleep. Add `MONGO_URL` (MongoDB Atlas) to keep data.
+
+**Option C: one container**
+```bash
+docker build -t shadivivah .
+docker run -p 8000:8000 --env-file backend/.env shadivivah
+```
+The backend serves the built frontend itself, so there is one URL and no CORS setup.
+
+MongoDB: create a free cluster on MongoDB Atlas, add a database user, allow the server's IP, and paste the connection string into `MONGO_URL`.
+
+## Razorpay
+
+1. Create the Razorpay account in the client's name and complete KYC.
+2. Put the **test** keys in `.env` first and buy a plan with Razorpay's test cards.
+3. Switch to **live** keys for launch.
+
+The flow: the backend creates an order, the browser opens Razorpay Checkout, and the backend verifies the signature before activating the plan.
+
+## Before going live
+
+- [ ] Set `MONGO_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`; keep `PAYMENT_TEST_MODE=0`
+- [ ] Log in as admin and change the password
+- [ ] Admin > Plans: set the real prices (current prices are placeholders)
+- [ ] Admin > Settings: support phone and email, free profile views, launch offer on or off
+- [ ] Admin > Settings: upload the home page photos (the client's own, or licensed stock photos)
+- [ ] Admin > Settings: delete sample profiles
+- [ ] Privacy policy and Terms are starting drafts. Get them reviewed by a legal adviser
+- [ ] Add Razorpay live keys
+- [ ] Run the API test against the real database (below)
+
+## Tests
+
+```bash
+cd backend
+python tests/smoke_test.py                                      # 122 checks on the in-memory database
+TEST_MONGO_URL="mongodb+srv://..." python tests/smoke_test.py    # same checks on real MongoDB, in a throwaway database
+```
+
+## Photos
+
+- **Home page:** the pictures in `backend/app/default_images` (`hero-1.jpg` to `hero-5.jpg`, `journey.jpg`) are loaded into the database on the first start. They are AI-generated pictures supplied by Pytech. Replace the files before the first start, or remove and upload others from Admin > Settings > Home page photos (up to 6 banner photos, wide, 1600 px or more, and one portrait photo). With no photos the home page shows illustrations.
+- **Profiles:** members upload their own photos. The admin can also add a photo for a member (Members > Manage), for families who hand photos over at the office.
+- **Sample profiles** never carry a real person's photo: a real face should not sit on an invented profile. `sample-bride-*.jpg` / `sample-groom-*.jpg` in `default_images` are AI-generated portraits, placed on one sample profile each; they go away when the sample profiles are deleted.
+
+## Not included yet
+
+These need accounts with outside providers, so they are left as the next step:
+- Mobile OTP verification (needs an SMS provider such as MSG91)
+- Emails: welcome mail, interest alerts, forgot-password link (needs SMTP or an email service). For now the admin resets passwords from the Members page
+- Hindi version of the interface (the brand and headline are in Hindi, the rest is English)
+- Android / iOS apps (the site is responsive and works on phones)
+
+## Project layout
+
+```
+backend/
+  app/
+    main.py          app, CORS, routers, serves frontend/dist
+    config.py        environment settings
+    db.py            MongoDB connection and indexes
+    masters.py       drop-down lists (religions, communities, cities, education ...). Edit here
+    seed.py          default settings, plans, admin, sample profiles
+    security.py      passwords, tokens, route guards
+    services.py      membership activation, account deletion
+    utils.py         serializers, age, match score
+    validate.py      form validation
+    routers/         auth, me, profiles, interests (and chat), membership, public, admin
+  tests/smoke_test.py
+frontend/
+  src/
+    api.js, app.jsx, components.jsx, format.js, styles.css
+    pages/           Home, Search, ProfileView, Auth, Plans, Dashboard, Admin, Static
+Dockerfile
+```
+
+Photos are stored in MongoDB (resized to about 200 KB each in the browser), so they survive redeploys without extra storage. For a very large member base, move them to S3 or Cloudinary.
