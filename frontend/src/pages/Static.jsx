@@ -1,7 +1,7 @@
 // Information pages: about, contact, help, safety, privacy, terms, success stories, not found.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, siteImageUrl } from '../api';
 import { useApp } from '../app';
 import { Empty, Field, Icon, Loading } from '../components';
 import { formatDate } from '../format';
@@ -191,15 +191,29 @@ export function Stories() {
         <Empty title="The first story could be yours"><span>Found your match here? Share your story below and we will publish it after a quick review.</span></Empty>
       )}
       {items && items.length > 0 && (
-        <div className="stories">
-          {items.map((s) => (
-            <article key={s.id} className="story">
-              <h3>{s.bride_name} and {s.groom_name}</h3>
-              <div className="muted small">{[s.city, s.wedding_date ? `Married ${formatDate(s.wedding_date)}` : null].filter(Boolean).join(', ')}</div>
-              <p>{s.story}</p>
-            </article>
-          ))}
-        </div>
+        <>
+          {items.some((s) => s.is_sample) && (
+            <p className="muted small">Stories marked Sample are placeholders that show how the page looks. They are replaced with real ones before launch.</p>
+          )}
+          <div className="story-cards story-cards-3">
+            {items.map((s) => (
+              <article key={s.id} className="story-card">
+                <div className="story-photo">
+                  {s.photo
+                    ? <img src={siteImageUrl(s.photo)} alt={s.is_sample ? 'Sample wedding photo' : `${s.bride_name} and ${s.groom_name}`} loading="lazy" />
+                    : <div className="story-nophoto" aria-hidden="true"><Icon name="heart" size={46} /></div>}
+                  {s.is_sample && <span className="badge badge-sample story-tag" title="Placeholder added to show how the site looks. Not a real customer.">Sample</span>}
+                </div>
+                <div className="toran" aria-hidden="true" />
+                <div className="story-body">
+                  <h3>{s.bride_name} and {s.groom_name}</h3>
+                  <div className="muted small">{[s.city, s.wedding_date ? `Married ${formatDate(s.wedding_date)}` : null].filter(Boolean).join(', ')}</div>
+                  <p>{s.story}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
       )}
 
       <div style={{ maxWidth: 720, marginTop: 40 }}>

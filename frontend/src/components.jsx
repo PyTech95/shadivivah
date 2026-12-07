@@ -26,6 +26,8 @@ const ICONS = {
   down: <path d="M6 9l6 6 6-6" />,
   right: <path d="M9 18l6-6-6-6" />,
   left: <path d="M15 18l-6-6 6-6" />,
+  up: <path d="M18 15l-6-6-6 6" />,
+  minus: <path d="M6 12h12" />,
   crown: <path d="M3 18h18l1.5-10-5.5 4-5-7-5 7-5.5-4z" />,
   camera: <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></>,
   flag: <><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><path d="M4 22v-7" /></>,
@@ -494,6 +496,9 @@ export function Footer() {
           <p className="footer-note">A matrimonial service for brides, grooms and their families.</p>
           {site.support_phone && <p className="footer-note"><Icon name="phone" size={14} /> {site.support_phone}</p>}
           {site.support_email && <p className="footer-note"><Icon name="mail" size={14} /> {site.support_email}</p>}
+          {site.instagram_url && (
+            <p className="footer-note"><Icon name="camera" size={14} /> <a href={site.instagram_url} target="_blank" rel="noopener noreferrer">Follow us on Instagram</a></p>
+          )}
         </div>
         <div>
           <h4>Find a match</h4>

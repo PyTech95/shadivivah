@@ -71,8 +71,15 @@ with TestClient(app) as c:
     base_photo_profiles = c.get("/api/search", params={"with_photo": "true"}).json()["total"]
     home = c.get("/api/home").json()
     bundled = len(home["images"]["hero"])
-    check("bundled home page pictures are loaded", bundled == 5 and home["images"]["journey"] is not None, str(home["images"]))
-    check("bundled portrait sits on one sample profile", base_photo_profiles == 1)
+    check("bundled home page pictures are loaded", bundled == 5 and home["images"]["journey"] is not None and len(home["images"]["insta"]) == 3, str(home["images"]))
+    check("sample stories and testimonials are labelled", len(home["stories"]) == 2 and all(x["is_sample"] and x["photo"] for x in home["stories"])
+          and len(home["testimonials"]) == 3 and all(x["is_sample"] for x in home["testimonials"]))
+    check("story photo is served", c.get(f"/api/site-images/{home['stories'][0]['photo']}").status_code == 200)
+    check("bundled portraits sit on four sample profiles", base_photo_profiles == 4)
+    with_photos = c.get("/api/search", params={"with_photo": "true", "page_size": 50}).json()["items"]
+    check("the turban portrait is on a Sikh groom", [p["religion"] for p in with_photos if p["gender"] == "male"].count("Sikh") == 1
+          and sum(1 for p in with_photos if p["gender"] == "male") == 2, str([(p["gender"], p["religion"]) for p in with_photos]))
+    check("portrait profiles show on the home page", sum(1 for p in home["featured"] if p["photo"]) == 4)
     check("home has featured profiles and 4 plans", len(home["featured"]) == 8 and len(home["plans"]) == 4)
     check("guests see short names", all(p["name"].endswith(".") for p in home["featured"]))
 
@@ -256,10 +263,24 @@ with TestClient(app) as c:
     # ----- stories and enquiries -----
     r = c.post("/api/stories", json={"bride_name": "Test Bride", "groom_name": "Test Groom", "city": "Patna", "story": "We met on the site and our families liked each other at once."}, headers=auth(bt))
     check("story submitted", r.status_code == 200)
-    check("story not public before approval", len(c.get("/api/stories").json()["items"]) == 0)
-    sid = c.get("/api/admin/stories", headers=auth(at)).json()["items"][0]["id"]
+    check("story not public before approval", len(c.get("/api/stories").json()["items"]) == 2)
+    sid = [x for x in c.get("/api/admin/stories", headers=auth(at)).json()["items"] if x["status"] == "pending"][0]["id"]
     c.patch(f"/api/admin/stories/{sid}", json={"status": "published"}, headers=auth(at))
-    check("story public after approval", len(c.get("/api/stories").json()["items"]) == 1)
+    check("story public after approval", len(c.get("/api/stories").json()["items"]) == 3)
+    r = c.post("/api/admin/stories", data={"bride_name": "Asha", "groom_name": "Vivek", "city": "Gaya", "story": "Added by the office after the family shared their wedding news with us."},
+               files={"file": ("s.png", PNG, "image/png")}, headers=auth(at))
+    check("admin adds a story with a photo", r.status_code == 200 and r.json()["photo"] and r.json()["status"] == "published", r.text)
+    r = c.post("/api/admin/stories", data={"bride_name": "Rekha", "groom_name": "Sumit", "story": "A second story added by the office, this one without any photo."}, headers=auth(at))
+    check("admin adds a story without a photo", r.status_code == 200 and r.json()["photo"] is None, r.text)
+    check("too-short story refused", c.post("/api/admin/stories", data={"bride_name": "A", "groom_name": "B", "story": "Short"}, headers=auth(at)).status_code == 422)
+    check("member cannot add admin stories", c.post("/api/admin/stories", data={"bride_name": "A", "groom_name": "B", "story": "x" * 40}, headers=auth(bt)).status_code == 403)
+    r = c.post("/api/admin/testimonials", json={"name": "Sunita Devi", "place": "Patna", "text": "The team helped us complete the profile on the phone."}, headers=auth(at))
+    check("admin adds a testimonial", r.status_code == 200 and not r.json()["is_sample"], r.text)
+    check("testimonial shows on the home page", any(t["name"] == "Sunita Devi" for t in c.get("/api/home").json()["testimonials"]))
+    check("short testimonial refused", c.post("/api/admin/testimonials", json={"name": "A", "text": "Nice"}, headers=auth(at)).status_code == 422)
+    r = c.put("/api/admin/settings", json={"instagram_url": "https://www.instagram.com/example"}, headers=auth(at))
+    check("instagram link saved", r.status_code == 200 and c.get("/api/meta").json()["settings"]["instagram_url"].endswith("/example"), r.text)
+    check("bad instagram link refused", c.put("/api/admin/settings", json={"instagram_url": "javascript:alert(1)"}, headers=auth(at)).status_code == 422)
     check("enquiry accepted", c.post("/api/enquiries", json={"name": "Ravi", "mobile": "9999999999", "message": "Please call me about plans."}).status_code == 200)
     check("admin sees enquiry", len(c.get("/api/admin/enquiries", headers=auth(at)).json()["items"]) == 1)
 
@@ -308,6 +329,8 @@ with TestClient(app) as c:
     check("member cannot upload site photos", c.post("/api/admin/site-images", data={"slot": "hero"}, files={"file": ("h.png", PNG, "image/png")}, headers=auth(bt)).status_code == 403)
     check("non-image refused for site photos", c.post("/api/admin/site-images", data={"slot": "hero"}, files={"file": ("h.txt", b"hello", "text/plain")}, headers=auth(at)).status_code == 415)
     check("admin removes a hero photo", len(c.delete(f"/api/admin/site-images/{hero_id}", headers=auth(at)).json()["hero"]) == bundled)
+    r = c.post("/api/admin/site-images", data={"slot": "insta"}, files={"file": ("i.png", PNG, "image/png")}, headers=auth(at))
+    check("admin adds an Instagram photo", r.status_code == 200 and len(r.json()["insta"]) == 4, r.text)
     r = c.post(f"/api/admin/members/{groom_id}/photos", files={"file": ("g.png", PNG, "image/png")}, headers=auth(at))
     check("admin adds a profile photo for a member", r.status_code == 200 and c.get("/api/me", headers=auth(gt)).json()["photo"] is not None, r.text)
 
@@ -315,6 +338,9 @@ with TestClient(app) as c:
     n = c.get("/api/admin/stats", headers=auth(at)).json()["sample_profiles"]
     r = c.delete("/api/admin/sample-profiles", headers=auth(at))
     check("sample profiles deleted", r.json()["deleted"] == n and c.get("/api/admin/stats", headers=auth(at)).json()["sample_profiles"] == 0)
+    after = c.get("/api/home").json()
+    check("sample stories and testimonials deleted, real ones kept", r.json()["stories"] == 2 and r.json()["testimonials"] == 3
+          and len(after["stories"]) == 3 and all(not x["is_sample"] for x in after["stories"]) and [t["name"] for t in after["testimonials"]] == ["Sunita Devi"], str(r.json()))
     r = c.post("/api/admin/sample-profiles", json={"count": 10}, headers=auth(at))
     check("sample profiles re-created", r.json()["created"] == 10)
     check("wrong password blocks deletion", c.post("/api/me/delete", json={"password": "x"}, headers=auth(bt)).status_code == 400)

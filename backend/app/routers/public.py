@@ -18,6 +18,14 @@ def story_out(s):
         "id": s["_id"], "bride_name": s["bride_name"], "groom_name": s["groom_name"],
         "wedding_date": s.get("wedding_date"), "city": s.get("city"), "story": s["story"],
         "status": s["status"], "created_at": s["created_at"],
+        "photo": s.get("photo_id"), "is_sample": bool(s.get("is_sample")),
+    }
+
+
+def testimonial_out(t):
+    return {
+        "id": t["_id"], "name": t["name"], "place": t.get("place") or "", "text": t["text"],
+        "is_sample": bool(t.get("is_sample")), "created_at": t["created_at"],
     }
 
 
@@ -39,23 +47,25 @@ def meta():
 @router.get("/home")
 def home(viewer=Depends(optional_user)):
     q = base_query(viewer)
-    featured = list(db.users.find(q).sort([("boost", -1), ("verified", -1), ("last_active", -1)]).limit(8))
+    # paid "featured" profiles first, then profiles with a photo, then verified and recently active ones
+    featured = list(db.users.find(q).sort([("boost", -1), ("photo_count", -1), ("verified", -1), ("last_active", -1)]).limit(8))
     stories = db.stories.find({"status": "published"}).sort("created_at", -1).limit(3)
     plans = db.plans.find({"active": {"$ne": False}}).sort("sort", 1)
     return {
         "featured": [card(u, viewer) for u in featured],
         "stories": [story_out(s) for s in stories],
         "plans": [plan_out(p) for p in plans],
+        "testimonials": [testimonial_out(t) for t in db.testimonials.find({}).sort("created_at", -1).limit(9)],
         "images": site_images(),
     }
 
 
 def site_images():
-    """Photos the admin uploaded for the home page: hero slideshow and the How-it-works photo."""
-    out = {"hero": [], "journey": None}
+    """Photos for the home page: hero slideshow, the How-it-works photo and the Instagram tiles."""
+    out = {"hero": [], "journey": None, "insta": []}
     for img in db.site_images.find({}, {"slot": 1, "created_at": 1}).sort("created_at", 1):
-        if img["slot"] == "hero":
-            out["hero"].append(img["_id"])
+        if img["slot"] in ("hero", "insta"):
+            out[img["slot"]].append(img["_id"])
         elif img["slot"] == "journey":
             out["journey"] = img["_id"]
     return out

@@ -10,7 +10,7 @@ A complete matrimonial website: public site, member panel and admin panel.
 ## What is included
 
 **Public site**
-- Animated home page: hanging marigold toran, falling petals, rotating rangoli, an illustrated mandap scene, sections that open on scroll, quick search, recently active profiles, browse by religion / community / mother tongue / city, plans, success stories
+- Animated home page: hanging marigold toran, falling petals, rotating rangoli, an illustrated mandap scene, sections that open on scroll, a moving band of wedding ceremonies, quick search, recently active profiles (profiles with photos first), browse by religion / community / mother tongue / city, success stories with photos, rotating testimonials, a free vs paid membership table with a short registration form, and an Instagram photo row. Plans and prices are only on the Membership page
 - Real photos on the home page: upload them from Admin > Settings > Home page photos and the top banner becomes a photo slideshow with the search bar along the bottom
 - Advanced search: bride/groom, age, height, religion, community (caste), mother tongue, marital status, state, city, education, profession, income, diet, manglik, with photo, verified only, profile ID. Sorting, pagination, saved searches
 - Registration in 4 steps (legal age check: bride 18, groom 21), login with email or mobile
@@ -27,8 +27,10 @@ A complete matrimonial website: public site, member panel and admin panel.
 - Members: search, filter, approve / reject with reason / block, verified badge, show first in search, activate a plan by hand (cash or bank transfer), reset password, add or remove photos for a member, delete, CSV export
 - Approval queue for new profiles
 - Plans: add / edit / switch off; price, duration, contact views, chat, recommended
-- Payments, reports, success stories (publish / unpublish), enquiries
-- Settings: free profile views, free interests per day, **launch offer switch** (everything free for all members), approval on/off, site name and support details, home page photos, sample profiles
+- Payments, reports, enquiries
+- Success stories: add a story with the couple's photo, or publish / unpublish stories sent by members
+- Testimonials: add / delete the quotes that rotate on the home page
+- Settings: free profile views, free interests per day, **launch offer switch** (everything free for all members), approval on/off, site name and support details, Instagram page link, home page photos (banner, How it works, Instagram row), sample content
 
 ## Try it in two minutes (no MongoDB needed)
 
@@ -117,7 +119,8 @@ The flow: the backend creates an order, the browser opens Razorpay Checkout, and
 - [ ] Admin > Plans: set the real prices (current prices are placeholders)
 - [ ] Admin > Settings: support phone and email, free profile views, launch offer on or off
 - [ ] Admin > Settings: upload the home page photos (the client's own, or licensed stock photos)
-- [ ] Admin > Settings: delete sample profiles
+- [ ] Admin > Settings: delete sample content (sample profiles, the two sample success stories and the three sample testimonials), then add real stories and testimonials
+- [ ] Admin > Settings: Instagram page link, and the photos for the Instagram row
 - [ ] Privacy policy and Terms are starting drafts. Get them reviewed by a legal adviser
 - [ ] Add Razorpay live keys
 - [ ] Run the API test against the real database (below)
@@ -126,7 +129,7 @@ The flow: the backend creates an order, the browser opens Razorpay Checkout, and
 
 ```bash
 cd backend
-python tests/smoke_test.py                                      # 122 checks on the in-memory database
+python tests/smoke_test.py                                      # 137 checks on the in-memory database
 TEST_MONGO_URL="mongodb+srv://..." python tests/smoke_test.py    # same checks on real MongoDB, in a throwaway database
 ```
 
@@ -134,13 +137,16 @@ TEST_MONGO_URL="mongodb+srv://..." python tests/smoke_test.py    # same checks o
 
 - **Home page:** the pictures in `backend/app/default_images` (`hero-1.jpg` to `hero-5.jpg`, `journey.jpg`) are loaded into the database on the first start. They are AI-generated pictures supplied by Pytech. Replace the files before the first start, or remove and upload others from Admin > Settings > Home page photos (up to 6 banner photos, wide, 1600 px or more, and one portrait photo). With no photos the home page shows illustrations.
 - **Profiles:** members upload their own photos. The admin can also add a photo for a member (Members > Manage), for families who hand photos over at the office.
-- **Sample profiles** never carry a real person's photo: a real face should not sit on an invented profile. `sample-bride-*.jpg` / `sample-groom-*.jpg` in `default_images` are AI-generated portraits, placed on one sample profile each; they go away when the sample profiles are deleted.
+- **Sample profiles** never carry a real person's photo: a real face should not sit on an invented profile. `sample-bride-*.jpg` / `sample-groom-*.jpg` in `default_images` are AI-generated portraits, placed on one sample profile each; they go away when the sample profiles are deleted. A religion in the file name (`sample-groom-sikh-1.jpg`) keeps that portrait for a sample profile of that religion.
+- **Success stories and testimonials:** two stories (`story-1.jpg`, `story-2.jpg`) and three testimonials are seeded as placeholders and shown with a Sample label. They are invented. Replace them with real ones, given with permission, before launch.
+- **Instagram row:** `insta-*.jpg` are loaded as the first photos. The row shows photos uploaded in Admin > Settings (up to 9) and links to the Instagram page set there. It is not an automatic feed: pulling posts live from Instagram needs the client's Instagram business account connected through Meta's API.
 
 ## Not included yet
 
 These need accounts with outside providers, so they are left as the next step:
 - Mobile OTP verification (needs an SMS provider such as MSG91)
 - Emails: welcome mail, interest alerts, forgot-password link (needs SMTP or an email service). For now the admin resets passwords from the Members page
+- Automatic Instagram feed (needs the client's Instagram business account and a Meta API token). Until then the Instagram row is filled from the admin panel
 - Hindi version of the interface (the brand and headline are in Hindi, the rest is English)
 - Android / iOS apps (the site is responsive and works on phones)
 

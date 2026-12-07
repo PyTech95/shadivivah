@@ -11,6 +11,8 @@ DEFAULT_SETTINGS = {
     "tagline": "Rishte jo parivaar ko jodein",
     "support_email": "support@shadivivah.com",
     "support_phone": "",
+    # Link to the business's Instagram page, shown with the Instagram photos on the home page.
+    "instagram_url": "",
     # Free members can open this many full profiles in total; after that they need a paid plan.
     "free_profile_views": 10,
     # Interests a free member can send per day (0 = no limit).

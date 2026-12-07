@@ -3,44 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, siteImageUrl, toQuery } from '../api';
 import { useApp } from '../app';
 import { Field, Icon, ProfileTile, Segmented, Select } from '../components';
-import { durationLabel, formatDate, inr } from '../format';
+import { formatDate } from '../format';
 
 const AGES = Array.from({ length: 43 }, (_, i) => 18 + i);
-
-export function PlanCard({ plan, current, onChoose, site, busy }) {
-  const free = plan.code === 'free';
-  const features = plan.features.map((f) => {
-    if (!free) return f;
-    if (/limited number/i.test(f)) {
-      return site.launch_free_mode ? 'Open unlimited profiles during the launch offer' : `Open ${site.free_profile_views} full profiles`;
-    }
-    if (/interests every day/i.test(f)) {
-      return site.free_daily_interests > 0 && !site.launch_free_mode ? `Send up to ${site.free_daily_interests} interests a day` : 'Send unlimited interests';
-    }
-    return f;
-  });
-  return (
-    <div className={`plan${plan.recommended ? ' plan-rec' : ''}`}>
-      {plan.recommended && <span className="plan-flag">Recommended</span>}
-      <h3>{plan.name}</h3>
-      <div className="plan-price">
-        {inr(free ? 0 : plan.price)}
-        {!free && <small> for {durationLabel(plan.duration_days)}</small>}
-      </div>
-      <ul className="ticks">
-        {features.map((f) => <li key={f}><Icon name="check" size={16} /><span>{f}</span></li>)}
-      </ul>
-      {current
-        ? <span className="pill pill-good">Your current plan</span>
-        : onChoose && (
-          <button type="button" className={`btn ${plan.recommended ? 'btn-primary' : 'btn-ghost'} btn-block`} disabled={busy}
-            onClick={() => onChoose(plan)}>
-            {free ? 'Register free' : `Choose ${plan.name}`}
-          </button>
-        )}
-    </div>
-  );
-}
 
 /* ---------- home page decor: all original SVG/CSS, no photos ---------- */
 
@@ -59,10 +24,10 @@ function HangingToran() {
   );
 }
 
-function Petals() {
+function Petals({ count = 16 }) {
   return (
     <div className="petals" aria-hidden="true">
-      {Array.from({ length: 16 }, (_, i) => (
+      {Array.from({ length: count }, (_, i) => (
         <span key={i} className={['', 'p2', 'p3'][i % 3]}
           style={{
             left: `${(i * 6.3 + 2) % 100}%`, animationDuration: `${10 + (i % 5) * 2.4}s`, animationDelay: `${-(i * 1.9)}s`,
@@ -211,6 +176,276 @@ function MandapScene() {
   );
 }
 
+/* ---------- moving ceremony band, scroll helpers ---------- */
+
+const CEREMONIES = ['रोका', 'सगाई', 'हल्दी', 'मेहंदी', 'संगीत', 'बारात', 'वरमाला', 'फेरे', 'विदाई'];
+
+// The wedding ceremonies in order, drifting past under the banner. Decorative, so hidden from screen readers.
+function CeremonyTicker() {
+  const row = (key) => (
+    <div className="ticker-row" key={key}>
+      {[...CEREMONIES, ...CEREMONIES].map((c, i) => <span key={i}>{c}<i /></span>)}
+    </div>
+  );
+  return <div className="ticker" aria-hidden="true"><div className="ticker-track">{row('a')}{row('b')}</div></div>;
+}
+
+// A thin progress line under the header and a back-to-top button once the visitor has scrolled a while.
+function ScrollExtras({ lifted }) {
+  const bar = useRef(null);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (bar.current) bar.current.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
+      setShow(window.scrollY > 700);
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); if (raf) cancelAnimationFrame(raf); };
+  }, []);
+  return (
+    <>
+      <div className="scroll-bar" aria-hidden="true"><span ref={bar} /></div>
+      <button type="button" className={`to-top${show ? ' on' : ''}${lifted ? ' lifted' : ''}`} aria-label="Back to top" tabIndex={show ? 0 : -1}
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}><Icon name="up" /></button>
+    </>
+  );
+}
+
+/* ---------- success stories, testimonials ---------- */
+
+const SAMPLE_TIP = 'Placeholder added to show how the site looks. Not a real customer.';
+
+function StoryCard({ s, side }) {
+  return (
+    <div className="story-slot" data-reveal={side}>
+    <article className="story-card">
+      <div className="story-photo">
+        {s.photo
+          ? <img src={siteImageUrl(s.photo)} alt={s.is_sample ? 'Sample wedding photo' : `${s.bride_name} and ${s.groom_name}`} loading="lazy" />
+          : <div className="story-nophoto" aria-hidden="true"><Icon name="heart" size={46} /></div>}
+        {s.is_sample && <span className="badge badge-sample story-tag" title={SAMPLE_TIP}>Sample</span>}
+      </div>
+      <div className="toran" aria-hidden="true" />
+      <div className="story-body">
+        <h3>{s.bride_name} and {s.groom_name}</h3>
+        <div className="muted small">{[s.city, s.wedding_date ? `Married ${formatDate(s.wedding_date)}` : null].filter(Boolean).join(', ')}</div>
+        <p>{s.story.length > 240 ? `${s.story.slice(0, 240)}…` : s.story}</p>
+      </div>
+    </article>
+    </div>
+  );
+}
+
+// One testimonial at a time. Changes by itself every few seconds; stops while the visitor points at it or tabs into it.
+function Testimonials({ items }) {
+  const [at, setAt] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const n = items.length;
+  useEffect(() => {
+    if (n < 2 || paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const t = setInterval(() => setAt((x) => (x + 1) % n), 6500);
+    return () => clearInterval(t);
+  }, [n, paused]);
+  const shown = at % n;
+  const go = (d) => setAt((x) => (x + d + n) % n);
+  return (
+    <section className="section voices" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
+      <Rangoli />
+      <div className="wrap voices-grid">
+        <div data-reveal="left">
+          <h2 className="section-title">What families say</h2>
+          <p className="section-sub">
+            {items.some((t) => t.is_sample)
+              ? 'Words from parents, brides and grooms. Entries marked Sample are placeholders and are replaced with real feedback before launch.'
+              : 'Words from parents, brides and grooms who used the site.'}
+          </p>
+          {n > 1 && (
+            <div className="voice-nav">
+              <button type="button" aria-label="Previous testimonial" onClick={() => go(-1)}><Icon name="left" /></button>
+              <span>{shown + 1} of {n}</span>
+              <button type="button" aria-label="Next testimonial" onClick={() => go(1)}><Icon name="right" /></button>
+            </div>
+          )}
+        </div>
+        <div className="voice-stage" data-reveal="right">
+          {items.map((t, i) => (
+            <figure key={t.id} className={`voice${i === shown ? ' on' : ''}`} aria-hidden={i !== shown}>
+              <span className="voice-mark" aria-hidden="true">“</span>
+              <blockquote>{t.text}</blockquote>
+              <figcaption>
+                <span className="voice-avatar" aria-hidden="true">{t.name.trim().charAt(0).toUpperCase()}</span>
+                <span className="voice-who"><strong>{t.name}</strong>{t.place && <span className="muted small">{t.place}</span>}</span>
+                {t.is_sample && <span className="badge badge-sample" title={SAMPLE_TIP}>Sample</span>}
+              </figcaption>
+            </figure>
+          ))}
+          {n > 1 && (
+            <div className="voice-dots">
+              {items.map((t, i) => (
+                <button type="button" key={t.id} className={i === shown ? 'on' : ''} aria-label={`Show testimonial ${i + 1} of ${n}`}
+                  aria-pressed={i === shown} onClick={() => setAt(i)} />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- free and paid membership, quick registration ---------- */
+
+// What a free member and a paid member can do. Built from the live settings and plans, so it never promises more than the site gives.
+function benefitRows(site, plans) {
+  const paid = (plans || []).filter((p) => p.code !== 'free');
+  const every = (k) => paid.length > 0 && paid.every((p) => p[k]);
+  const some = (k) => paid.some((p) => p[k]);
+  const open = site.launch_free_mode;
+  const rows = [
+    ['Create a profile with photos', true, true],
+    ['Search with every filter', true, true],
+    ['Shortlist profiles and send interests', open || !(site.free_daily_interests > 0) ? 'Unlimited' : `${site.free_daily_interests} interests a day`, 'Unlimited'],
+    ['Open full profiles', open ? 'Unlimited' : `${site.free_profile_views} profiles`, 'Unlimited'],
+    ['See mobile number and email', open ? 'After interest is accepted' : false, true],
+    ['Chat after an interest is accepted', !!open, every('can_message') || !paid.length ? true : some('can_message') ? 'On selected plans' : false],
+  ];
+  if (some('featured_listing')) rows.push(['Profile shown higher in search', false, every('featured_listing') ? true : 'On selected plans']);
+  return rows;
+}
+
+function BenefitCell({ v }) {
+  if (v === true) return <span className="yes"><Icon name="check" size={18} /><span className="sr">Yes</span></span>;
+  if (v === false) return <span className="no"><Icon name="minus" size={18} /><span className="sr">No</span></span>;
+  return <span>{v}</span>;
+}
+
+function QuickRegister({ masters }) {
+  const navigate = useNavigate();
+  const [f, setF] = useState({ profile_for: 'Self', gender: 'female', name: '', mobile: '' });
+  const [error, setError] = useState('');
+  const pickFor = (v) => {
+    const g = { Son: 'male', Brother: 'male', Daughter: 'female', Sister: 'female' }[v];
+    setF((x) => ({ ...x, profile_for: v, gender: g || x.gender }));
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    if (f.name.trim().length < 2) { setError('Enter the full name.'); return; }
+    if (!/^[6-9]\d{9}$/.test(f.mobile.replace(/\D/g, '').slice(-10))) { setError('Enter a valid 10-digit mobile number.'); return; }
+    navigate('/register', { state: { prefill: { ...f, name: f.name.trim() } } });
+  };
+  return (
+    <form className="quick-reg" onSubmit={submit} noValidate>
+      <h3>Register free</h3>
+      <p className="quick-sub">Start here and finish in about three minutes.</p>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      <Field label="This profile is for">
+        <Select value={f.profile_for} onChange={pickFor} options={masters?.profile_for || ['Self']} />
+      </Field>
+      <Segmented label="Bride or groom" value={f.gender} onChange={(v) => setF((x) => ({ ...x, gender: v }))}
+        options={[{ value: 'female', label: 'Bride' }, { value: 'male', label: 'Groom' }]} />
+      <Field label={f.profile_for === 'Self' ? 'Your full name' : 'Full name of the bride or groom'}>
+        <input type="text" value={f.name} maxLength={60} autoComplete="name" onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} />
+      </Field>
+      <Field label="Mobile number">
+        <input type="tel" value={f.mobile} maxLength={14} inputMode="numeric" autoComplete="tel" onChange={(e) => setF((x) => ({ ...x, mobile: e.target.value }))} />
+      </Field>
+      <button type="submit" className="btn btn-accent btn-block">Continue registration <Icon name="right" size={18} /></button>
+      <span className="quick-note"><Icon name="lock" size={14} /> Your number stays hidden until you choose to share it.</span>
+    </form>
+  );
+}
+
+function JoinSection({ site, plans, masters, user }) {
+  const rows = benefitRows(site, plans);
+  const m = user?.membership;
+  return (
+    <section className="section join" id="membership">
+      <Petals />
+      <div className="wrap join-grid">
+        <div data-reveal="left">
+          <div className="join-head">
+            <span className="diyas"><Diya /><Diya /></span>
+            <h2 className="section-title">Free and paid membership</h2>
+          </div>
+          <p className="section-sub">
+            {site.launch_free_mode
+              ? 'Launch offer: every feature is free for all members right now. Paid plans start when the offer ends.'
+              : 'Registration is free. Upgrade only when you want to open more profiles and speak to families directly.'}
+          </p>
+          <div className="compare" role="table" aria-label="What free and paid members can do">
+            <div className="compare-row compare-head" role="row">
+              <span role="columnheader">Benefit</span>
+              <span role="columnheader">Free member</span>
+              <span role="columnheader" className="paid"><Icon name="crown" size={16} /> Paid member</span>
+            </div>
+            {rows.map(([label, free, paid], i) => (
+              <div className="compare-row" role="row" key={label} style={{ animationDelay: `${0.15 + i * 0.08}s` }}>
+                <span role="cell">{label}</span>
+                <span role="cell"><BenefitCell v={free} /></span>
+                <span role="cell" className="paid"><BenefitCell v={paid} /></span>
+              </div>
+            ))}
+          </div>
+          <Link to="/plans" className="btn btn-onbrand" style={{ marginTop: 18 }}>See plans and prices</Link>
+        </div>
+        <div data-reveal="right" className="join-side">
+          {!user && <QuickRegister masters={masters} />}
+          {user && (
+            <div className="quick-reg quick-member">
+              <h3>{user.role === 'admin' ? 'Admin account' : `You are on the ${m?.paid ? m.plan_name : 'Free'} plan`}</h3>
+              <p className="quick-sub">
+                {user.role === 'admin' ? 'Manage plans, prices and offers from the admin panel.'
+                  : m?.paid ? 'Unlimited profiles, contact details and chat are open for you.'
+                    : 'Upgrade to open unlimited profiles, see contact details and chat.'}
+              </p>
+              <Link to={user.role === 'admin' ? '/admin/plans' : '/plans'} className="btn btn-accent btn-block">
+                {user.role === 'admin' ? 'Manage plans' : m?.paid ? 'View membership plans' : 'See plans and prices'}
+              </Link>
+              {user.role !== 'admin' && <Link to="/my/matches" className="btn btn-ghost btn-block">See my matches</Link>}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Instagram photos ---------- */
+
+function InstaSection({ ids, url }) {
+  const Tile = url ? 'a' : 'div';
+  const link = url ? { href: url, target: '_blank', rel: 'noopener noreferrer' } : {};
+  return (
+    <section className="section insta">
+      <div className="wrap">
+        <div className="row-between" data-reveal>
+          <div>
+            <h2 className="section-title insta-title"><span className="insta-mark" aria-hidden="true"><Icon name="camera" size={22} /></span> Wedding moments on Instagram</h2>
+            <p className="section-sub" style={{ marginBottom: 0 }}>Photos and wedding moments from our Instagram page.</p>
+          </div>
+          {url && <a className="btn btn-primary" {...link}><Icon name="camera" size={18} /> Follow us on Instagram</a>}
+        </div>
+        <div className={`insta-grid${ids.length > 3 ? ' many' : ''}`}>
+          {ids.map((id, i) => (
+            <Tile key={id} className="insta-tile" data-reveal="zoom" style={{ transitionDelay: `${(i % 3) * 0.1}s` }} {...link}
+              aria-label={url ? `Open our Instagram page, photo ${i + 1}` : undefined}>
+              <img src={siteImageUrl(id)} alt={url ? '' : `Wedding photo ${i + 1}`} loading="lazy" />
+              <span className="insta-over" aria-hidden="true"><Icon name="camera" size={26} /><span>{url ? 'View on Instagram' : 'Instagram'}</span></span>
+            </Tile>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 const FEATURES = [
   {
     title: 'Checked profiles', text: 'Our team reviews every profile before it goes live.',
@@ -254,8 +489,11 @@ export default function Home() {
   const [tab, setTab] = useState('religion');
   const revealRef = useReveal(`${!!data}-${!!masters}-${!!user}`);
   const heroPhotos = data?.images?.hero || [];
+  const instaPhotos = data?.images?.insta || [];
+  const stories = data?.stories || [];
+  const voices = data?.testimonials || [];
 
-  useEffect(() => { api('/home').then(setData).catch(() => setData({ featured: [], stories: [], plans: [], images: { hero: [], journey: null } })); }, [user?.id]);
+  useEffect(() => { api('/home').then(setData).catch(() => setData({ featured: [], stories: [], plans: [], testimonials: [], images: { hero: [], journey: null, insta: [] } })); }, [user?.id]);
   useEffect(() => {
     if (user?.gender) setForm((f) => ({ ...f, gender: user.gender === 'male' ? 'female' : 'male' }));
   }, [user?.gender]);
@@ -278,7 +516,7 @@ export default function Home() {
   }, [masters]);
 
   return (
-    <div ref={revealRef}>
+    <div ref={revealRef} className="home">
       <section className={`hero${heroPhotos.length ? ' has-photo' : ''}`}>
         {heroPhotos.length > 0 && <HeroSlides ids={heroPhotos} />}
         <div className="toran" aria-hidden="true" />
@@ -326,8 +564,13 @@ export default function Home() {
         </div>
       </section>
 
+      <CeremonyTicker />
+
       <section className="section">
-        <div className="wrap feats">
+        <div className="wrap">
+          <h2 className="section-title" data-reveal>Everything a family needs to search</h2>
+        </div>
+        <div className="wrap feats" style={{ marginTop: 22 }}>
           {FEATURES.map((f, i) => (
             <div className="feat" key={f.title} data-reveal style={{ transitionDelay: `${i * 0.1}s` }}>
               <div className="feat-art">
@@ -372,7 +615,7 @@ export default function Home() {
             </div>
           </div>
           {data?.images?.journey
-            ? <div className="journey-photo" data-reveal><img src={siteImageUrl(data.images.journey)} alt="Wedding photo" loading="lazy" /></div>
+            ? <div className="journey-photo" data-reveal="right"><img src={siteImageUrl(data.images.journey)} alt="Wedding photo" loading="lazy" /></div>
             : <div data-reveal><MandapScene /></div>}
         </div>
       </section>
@@ -393,58 +636,30 @@ export default function Home() {
         </section>
       )}
 
-      {data && data.plans.length > 0 && (
+      {stories.length > 0 && (
         <section className="section">
-          <div className="wrap">
-            <h2 className="section-title" data-reveal>Start free, upgrade when you are ready</h2>
-            <p className="section-sub" data-reveal>
-              {site.launch_free_mode
-                ? 'Launch offer: every feature is free for all members right now.'
-                : `The free plan lets you search with every filter and open ${site.free_profile_views} full profiles. Paid plans add unlimited profiles, contact details and chat.`}
-            </p>
-            <div className="plans">
-              {data.plans.map((p, i) => (
-                <div key={p.code} data-reveal className="plan-slot" style={{ transitionDelay: `${i * 0.08}s` }}>
-                  <PlanCard plan={p} site={site} current={user && user.membership?.plan_code === p.code}
-                    onChoose={(plan) => navigate(plan.code === 'free' ? (user ? '/my' : '/register') : '/plans')} />
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {data && data.stories.length > 0 && (
-        <section className="section section-wash">
           <div className="wrap">
             <div className="row-between" data-reveal>
               <h2 className="section-title">Success stories</h2>
               <Link to="/stories" className="btn btn-ghost btn-sm">Read all stories</Link>
             </div>
-            <div className="stories" style={{ marginTop: 20 }}>
-              {data.stories.map((s) => (
-                <article key={s.id} className="story" data-reveal>
-                  <h3>{s.bride_name} and {s.groom_name}</h3>
-                  <div className="muted small">{[s.city, s.wedding_date ? `Married ${formatDate(s.wedding_date)}` : null].filter(Boolean).join(', ')}</div>
-                  <p>{s.story.length > 220 ? `${s.story.slice(0, 220)}…` : s.story}</p>
-                </article>
-              ))}
+            <p className="section-sub" data-reveal>
+              {stories.some((x) => x.is_sample)
+                ? 'Couples and families who found each other here. Stories marked Sample are placeholders and are replaced with real ones before launch.'
+                : 'Couples and families who found each other here.'}
+            </p>
+            <div className={`story-cards story-cards-${Math.min(stories.length, 3)}`}>
+              {stories.map((x, i) => <StoryCard key={x.id} s={x} side={stories.length === 1 ? '' : i % 2 ? 'right' : 'left'} />)}
             </div>
           </div>
         </section>
       )}
 
-      {!user && (
-        <section className="cta-band">
-          <div className="wrap">
-            <div className="row" style={{ flexWrap: 'nowrap' }}>
-              <span className="diyas"><Diya /><Diya /><Diya /></span>
-              <h2>Create your profile today. Registration is free.</h2>
-            </div>
-            <Link to="/register" className="btn btn-accent">Register free</Link>
-          </div>
-        </section>
-      )}
+      {voices.length > 0 && <Testimonials items={voices} />}
+
+      {data && <JoinSection site={site} plans={data.plans} masters={masters} user={user} />}
+
+      {instaPhotos.length > 0 && <InstaSection ids={instaPhotos} url={site.instagram_url} />}
 
       {!user && (
         <div className="mobile-cta">
@@ -452,6 +667,7 @@ export default function Home() {
           <Link to="/register" className="btn btn-primary">Register free</Link>
         </div>
       )}
+      <ScrollExtras lifted={!user} />
     </div>
   );
 }

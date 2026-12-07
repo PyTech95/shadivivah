@@ -1,4 +1,4 @@
-// Admin panel: dashboard, members, approvals, plans, payments, reports, stories, enquiries, settings.
+// Admin panel: dashboard, members, approvals, plans, payments, reports, stories, testimonials, enquiries, settings.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { api, siteImageUrl, toQuery } from '../api';
@@ -549,31 +549,132 @@ function Reports() {
 
 /* ---------- stories & enquiries ---------- */
 
+const NEW_STORY = { bride_name: '', groom_name: '', city: '', wedding_date: '', story: '' };
+
 function StoriesAdmin() {
   const { toast } = useApp();
   const [items, setItems] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [f, setF] = useState(NEW_STORY);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const load = useCallback(() => { api('/admin/stories').then((r) => setItems(r.items)).catch(() => setItems([])); }, []);
   useEffect(() => { load(); }, [load]);
   const act = async (fn, text) => { try { await fn(); toast(text); load(); } catch (e) { toast(e.message, 'err'); } };
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const add = async (e) => {
+    e.preventDefault(); setError('');
+    if (!f.bride_name.trim() || !f.groom_name.trim() || f.story.trim().length < 30) { setError('Add both names and a few lines of the story.'); return; }
+    setBusy(true);
+    try {
+      const form = new FormData();
+      Object.entries(f).forEach(([k, v]) => form.append(k, v));
+      if (file) form.append('file', await shrink(file, 1600), 'story.jpg');
+      await api('/admin/stories', { method: 'POST', form });
+      toast('Story published');
+      setF(NEW_STORY); setFile(null); setAdding(false); load();
+    } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
   return (
     <>
-      <h1 className="page-title">Success stories</h1>
-      <p className="muted">Stories sent by members. Only published stories show on the site.</p>
+      <div className="row-between">
+        <h1 className="page-title">Success stories</h1>
+        {!adding && <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}><Icon name="plus" size={16} /> Add a story</button>}
+      </div>
+      <p className="muted">Stories you add here, and stories sent by members. Only published stories show on the site. The newest three appear on the home page.</p>
+      {adding && (
+        <form className="card stack" onSubmit={add}>
+          <h2>Add a story</h2>
+          {error && <div className="form-error" role="alert">{error}</div>}
+          <div className="form-grid">
+            <Field label="Bride's name"><input type="text" value={f.bride_name} maxLength={60} onChange={set('bride_name')} /></Field>
+            <Field label="Groom's name"><input type="text" value={f.groom_name} maxLength={60} onChange={set('groom_name')} /></Field>
+            <Field label="City" hint="Optional"><input type="text" value={f.city} maxLength={40} onChange={set('city')} /></Field>
+            <Field label="Wedding date" hint="Optional"><input type="date" value={f.wedding_date} onChange={set('wedding_date')} /></Field>
+            <Field label="Their story" hint="How they found each other and how the families met." wide>
+              <textarea value={f.story} maxLength={1500} onChange={set('story')} />
+            </Field>
+            <Field label="Couple's photo" hint="Optional. A wide photo works best. Use it only with the couple's permission." wide>
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile((e.target.files && e.target.files[0]) || null)} />
+            </Field>
+          </div>
+          <div className="row-end" style={{ marginTop: 0 }}>
+            <button type="button" className="btn btn-ghost" onClick={() => { setAdding(false); setError(''); }}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish story'}</button>
+          </div>
+        </form>
+      )}
       {!items && <Loading />}
-      {items && items.length === 0 && <Empty title="No stories yet"><span>Members can share their story from the Success stories page.</span></Empty>}
+      {items && items.length === 0 && <Empty title="No stories yet"><span>Add one above, or wait for members to share theirs from the Success stories page.</span></Empty>}
       {items && items.map((s) => (
         <div className="card" key={s.id}>
-          <div className="row-between">
-            <div><strong>{s.bride_name} and {s.groom_name}</strong> <span className={`pill ${s.status === 'published' ? 'pill-good' : 'pill-warn'}`}>{s.status === 'published' ? 'Published' : 'Waiting'}</span>
-              <div className="muted small">{[s.city, s.wedding_date ? `married ${formatDate(s.wedding_date)}` : null, `sent ${timeAgo(s.created_at)}`].filter(Boolean).join(', ')}</div></div>
-            <div className="row">
-              {s.status === 'published'
-                ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => act(() => api(`/admin/stories/${s.id}`, { method: 'PATCH', body: { status: 'pending' } }), 'Story unpublished')}>Unpublish</button>
-                : <button type="button" className="btn btn-good btn-sm" onClick={() => act(() => api(`/admin/stories/${s.id}`, { method: 'PATCH', body: { status: 'published' } }), 'Story published')}>Publish</button>}
-              <button type="button" className="btn btn-danger btn-sm" onClick={() => act(() => api(`/admin/stories/${s.id}`, { method: 'DELETE' }), 'Story deleted')}>Delete</button>
+          <div className="story-admin">
+            {s.photo && <img src={siteImageUrl(s.photo)} alt="" />}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="row-between">
+                <div><strong>{s.bride_name} and {s.groom_name}</strong> <span className={`pill ${s.status === 'published' ? 'pill-good' : 'pill-warn'}`}>{s.status === 'published' ? 'Published' : 'Waiting'}</span>
+                  {s.is_sample && <> <span className="badge badge-sample">Sample</span></>}
+                  <div className="muted small">{[s.city, s.wedding_date ? `married ${formatDate(s.wedding_date)}` : null, `added ${timeAgo(s.created_at)}`].filter(Boolean).join(', ')}</div></div>
+                <div className="row">
+                  {s.status === 'published'
+                    ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => act(() => api(`/admin/stories/${s.id}`, { method: 'PATCH', body: { status: 'pending' } }), 'Story unpublished')}>Unpublish</button>
+                    : <button type="button" className="btn btn-good btn-sm" onClick={() => act(() => api(`/admin/stories/${s.id}`, { method: 'PATCH', body: { status: 'published' } }), 'Story published')}>Publish</button>}
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => act(() => api(`/admin/stories/${s.id}`, { method: 'DELETE' }), 'Story deleted')}>Delete</button>
+                </div>
+              </div>
+              <p style={{ margin: '10px 0 0' }}>{s.story}</p>
             </div>
           </div>
-          <p style={{ margin: '10px 0 0' }}>{s.story}</p>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function TestimonialsAdmin() {
+  const { toast } = useApp();
+  const [items, setItems] = useState(null);
+  const [f, setF] = useState({ name: '', place: '', text: '' });
+  const [error, setError] = useState('');
+  const load = useCallback(() => { api('/admin/testimonials').then((r) => setItems(r.items)).catch(() => setItems([])); }, []);
+  useEffect(() => { load(); }, [load]);
+  const add = async (e) => {
+    e.preventDefault(); setError('');
+    try {
+      await api('/admin/testimonials', { method: 'POST', body: f });
+      toast('Testimonial added to the home page');
+      setF({ name: '', place: '', text: '' }); load();
+    } catch (err) { setError(err.message); }
+  };
+  const remove = async (id) => {
+    try { await api(`/admin/testimonials/${id}`, { method: 'DELETE' }); toast('Testimonial deleted'); load(); } catch (err) { toast(err.message, 'err'); }
+  };
+  return (
+    <>
+      <h1 className="page-title">Testimonials</h1>
+      <p className="muted">What members and their families said about the service. These rotate in the "What families say" section of the home page. Add only words a real person gave you, with their permission.</p>
+      <form className="card stack" onSubmit={add}>
+        <h2>Add a testimonial</h2>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <div className="form-grid">
+          <Field label="Name" hint="For example: Sunita Devi, or Mother of a bride."><input type="text" value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label="City" hint="Optional"><input type="text" value={f.place} maxLength={60} onChange={(e) => setF({ ...f, place: e.target.value })} /></Field>
+          <Field label="What they said" wide><textarea value={f.text} maxLength={600} onChange={(e) => setF({ ...f, text: e.target.value })} /></Field>
+        </div>
+        <div><button type="submit" className="btn btn-primary">Add testimonial</button></div>
+      </form>
+      {!items && <Loading />}
+      {items && items.length === 0 && <Empty title="No testimonials yet"><span>The section stays hidden on the home page until you add one.</span></Empty>}
+      {items && items.map((t) => (
+        <div className="card" key={t.id}>
+          <div className="row-between">
+            <div><strong>{t.name}</strong>{t.place && <span className="muted">, {t.place}</span>} {t.is_sample && <span className="badge badge-sample">Sample</span>}
+              <div className="muted small">added {timeAgo(t.created_at)}</div></div>
+            <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(t.id)}>Delete</button>
+          </div>
+          <p style={{ margin: '10px 0 0' }}>{t.text}</p>
         </div>
       ))}
     </>
@@ -616,7 +717,8 @@ function HomePhotos() {
   const [busy, setBusy] = useState('');
   const heroInput = useRef(null);
   const journeyInput = useRef(null);
-  useEffect(() => { api('/admin/site-images').then(setImgs).catch(() => setImgs({ hero: [], journey: null })); }, []);
+  const instaInput = useRef(null);
+  useEffect(() => { api('/admin/site-images').then(setImgs).catch(() => setImgs({ hero: [], journey: null, insta: [] })); }, []);
   const upload = (slot) => async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
@@ -625,7 +727,7 @@ function HomePhotos() {
     try {
       const form = new FormData();
       form.append('slot', slot);
-      form.append('file', await shrink(file, 2000), 'photo.jpg');
+      form.append('file', await shrink(file, slot === 'insta' ? 1200 : 2000), 'photo.jpg');
       setImgs(await api('/admin/site-images', { method: 'POST', form }));
       toast('Photo added to the home page');
     } catch (err) { toast(err.message, 'err'); }
@@ -677,6 +779,26 @@ function HomePhotos() {
           </div>
         )}
       </div>
+      <div>
+        <div className="row-between">
+          <strong>Instagram photos ({(imgs.insta || []).length} of 9)</strong>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={busy === 'insta' || (imgs.insta || []).length >= 9} onClick={() => instaInput.current.click()}>
+            <Icon name="camera" size={15} /> {busy === 'insta' ? 'Uploading…' : 'Add Instagram photo'}
+          </button>
+          <input ref={instaInput} type="file" accept="image/jpeg,image/png,image/webp" className="hide" onChange={upload('insta')} aria-label="Choose an Instagram photo" />
+        </div>
+        <span className="field-hint">Square photos work best, and 3, 6 or 9 photos fill the rows evenly. They show in the Instagram section at the bottom of the home page and link to the Instagram page set under Site details. Remove all of them to hide the section.</span>
+        {(imgs.insta || []).length > 0 && (
+          <div className="site-photos">
+            {imgs.insta.map((imageId) => (
+              <div key={imageId} className="site-photo site-photo-square">
+                <img src={siteImageUrl(imageId)} alt="Instagram" />
+                <button type="button" className="link-btn" style={{ color: 'var(--danger)' }} onClick={() => remove(imageId)}>Remove</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -686,7 +808,10 @@ function SettingsAdmin() {
   const [s, setS] = useState(null);
   const [samples, setSamples] = useState(null);
   const [confirm, setConfirm] = useState(false);
-  const loadSamples = useCallback(() => { api('/admin/stats').then((r) => setSamples(r.sample_profiles)).catch(() => {}); }, []);
+  const [extra, setExtra] = useState({ stories: 0, testimonials: 0 });
+  const loadSamples = useCallback(() => {
+    api('/admin/stats').then((r) => { setSamples(r.sample_profiles); setExtra({ stories: r.sample_stories || 0, testimonials: r.sample_testimonials || 0 }); }).catch(() => {});
+  }, []);
   useEffect(() => { api('/admin/settings').then(setS).catch(() => {}); loadSamples(); }, [loadSamples]);
   if (!s) return <Loading />;
   const set = (k) => (v) => setS((x) => ({ ...x, [k]: v }));
@@ -698,7 +823,11 @@ function SettingsAdmin() {
     try { const r = await api('/admin/sample-profiles', { method: 'POST', body: { count: 24 } }); toast(`${r.created} sample profiles added`); loadSamples(); } catch (err) { toast(err.message, 'err'); }
   };
   const removeSamples = async () => {
-    try { const r = await api('/admin/sample-profiles', { method: 'DELETE' }); toast(`${r.deleted} sample profiles deleted`); loadSamples(); } catch (err) { toast(err.message, 'err'); }
+    try {
+      const r = await api('/admin/sample-profiles', { method: 'DELETE' });
+      toast(`Deleted ${r.deleted} sample profiles, ${r.stories || 0} sample stories and ${r.testimonials || 0} sample testimonials`);
+      loadSamples();
+    } catch (err) { toast(err.message, 'err'); }
     setConfirm(false);
   };
   return (
@@ -729,6 +858,9 @@ function SettingsAdmin() {
             <Field label="Tagline"><input type="text" value={s.tagline} maxLength={120} onChange={(e) => set('tagline')(e.target.value)} /></Field>
             <Field label="Support phone" hint="Shown in the footer and on the contact page."><input type="text" value={s.support_phone} maxLength={30} onChange={(e) => set('support_phone')(e.target.value)} /></Field>
             <Field label="Support email"><input type="email" value={s.support_email} maxLength={120} onChange={(e) => set('support_email')(e.target.value)} /></Field>
+            <Field label="Instagram page link" hint="For example https://www.instagram.com/yourpage. Adds the Follow button and links the Instagram photos on the home page." wide>
+              <input type="url" value={s.instagram_url || ''} maxLength={200} placeholder="https://www.instagram.com/" onChange={(e) => set('instagram_url')(e.target.value)} />
+            </Field>
           </div>
         </div>
         <div className="row-end" style={{ marginTop: 0 }}><button type="submit" className="btn btn-primary">Save settings</button></div>
@@ -744,16 +876,16 @@ function SettingsAdmin() {
       </div>
 
       <div className="card stack">
-        <h2>Sample profiles</h2>
-        <p className="muted" style={{ margin: 0 }}>Invented profiles, tagged Sample on the site, so pages are not empty while you set things up. There are <strong>{samples ?? '…'}</strong> right now. Delete them before the public launch.</p>
+        <h2>Sample content</h2>
+        <p className="muted" style={{ margin: 0 }}>Invented profiles, success stories and testimonials, tagged Sample on the site, so pages are not empty while you set things up. Right now there are <strong>{samples ?? '…'}</strong> sample profiles, <strong>{extra.stories}</strong> sample stories and <strong>{extra.testimonials}</strong> sample testimonials. Delete them before the public launch.</p>
         <div className="row">
           <button type="button" className="btn btn-ghost btn-sm" onClick={addSamples}>Add 24 sample profiles</button>
-          <button type="button" className="btn btn-danger btn-sm" disabled={!samples} onClick={() => setConfirm(true)}>Delete all sample profiles</button>
+          <button type="button" className="btn btn-danger btn-sm" disabled={!samples && !extra.stories && !extra.testimonials} onClick={() => setConfirm(true)}>Delete all sample content</button>
         </div>
       </div>
       {confirm && (
-        <Confirm title="Delete all sample profiles?" yesLabel="Delete sample profiles" danger onYes={removeSamples} onClose={() => setConfirm(false)}>
-          <p>{samples} sample profiles and anything sent to or from them will be removed. Real members are not touched.</p>
+        <Confirm title="Delete all sample content?" yesLabel="Delete sample content" danger onYes={removeSamples} onClose={() => setConfirm(false)}>
+          <p>{samples} sample profiles (and anything sent to or from them), {extra.stories} sample stories and {extra.testimonials} sample testimonials will be removed. Real members, stories and testimonials are not touched.</p>
         </Confirm>
       )}
     </>
@@ -779,6 +911,7 @@ export default function Admin() {
         {link('/admin/payments', 'rupee', 'Payments')}
         {link('/admin/reports', 'flag', 'Reports', s?.open_reports)}
         {link('/admin/stories', 'book', 'Stories', s?.pending_stories)}
+        {link('/admin/testimonials', 'chat', 'Testimonials')}
         {link('/admin/enquiries', 'mail', 'Enquiries', s?.open_enquiries)}
         {link('/admin/settings', 'filter', 'Settings')}
       </nav>
@@ -791,6 +924,7 @@ export default function Admin() {
           <Route path="payments" element={<Payments />} />
           <Route path="reports" element={<Reports />} />
           <Route path="stories" element={<StoriesAdmin />} />
+          <Route path="testimonials" element={<TestimonialsAdmin />} />
           <Route path="enquiries" element={<Enquiries />} />
           <Route path="settings" element={<SettingsAdmin />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />

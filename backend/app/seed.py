@@ -263,34 +263,98 @@ def create_sample_profiles(count=36):
 IMAGE_DIR = Path(__file__).resolve().parent / "default_images"
 
 
+def _defaults_flag(key):
+    return bool((db.settings.find_one({"_id": "defaults"}) or {}).get(key))
+
+
+def _set_defaults_flag(key):
+    db.settings.update_one({"_id": "defaults"}, {"$set": {key: True}}, upsert=True)
+
+
 def load_default_site_images():
     """Copy the bundled home page pictures into the database, once. The admin can remove or replace them later."""
-    if db.settings.find_one({"_id": "defaults"}) or not IMAGE_DIR.is_dir():
+    if _defaults_flag("site_images_loaded") or not IMAGE_DIR.is_dir():
         return
     stamp = now()
-    files = sorted(IMAGE_DIR.glob("hero-*.jpg"))[:6] + sorted(IMAGE_DIR.glob("journey.jpg"))
+    files = sorted(IMAGE_DIR.glob("hero-*.jpg"))[:6] + sorted(IMAGE_DIR.glob("journey.jpg")) + sorted(IMAGE_DIR.glob("insta-*.jpg"))[:9]
     for i, f in enumerate(files):
+        slot = "journey" if f.name == "journey.jpg" else ("insta" if f.name.startswith("insta-") else "hero")
         db.site_images.insert_one({
-            "_id": new_id(), "slot": "journey" if f.name == "journey.jpg" else "hero", "content_type": "image/jpeg",
+            "_id": new_id(), "slot": slot, "content_type": "image/jpeg",
             "data": f.read_bytes(), "created_at": (stamp + timedelta(milliseconds=i)).isoformat(),
         })
-    db.settings.insert_one({"_id": "defaults", "site_images_loaded": True})
+    _set_defaults_flag("site_images_loaded")
+
+
+# Placeholder stories and testimonials. They are invented, tagged is_sample and shown with a "Sample" label,
+# so nobody mistakes them for real customers. Replace them with real ones before launch.
+SAMPLE_STORIES = [
+    ("Neha", "Rohit", "Patna", "story-1.jpg",
+     "Both our families shortlisted each other in the same week. After two video calls and one long lunch in Patna, everyone said yes. We were married four months later."),
+    ("Simran", "Arjun", "Lucknow", "story-2.jpg",
+     "My father created my profile and showed me Arjun's on the second day. Our parents spoke first, then we did. Seeing the family details up front made the decision easy for both sides."),
+]
+SAMPLE_TESTIMONIALS = [
+    ("Mother of a bride", "Patna", "I made my daughter's profile myself in ten minutes. The filters showed families from our own community and city, which saved us weeks of asking around."),
+    ("Groom", "Lucknow", "I liked that I could keep my phone number hidden until we had accepted each other's interest. It felt safe and respectful."),
+    ("Father of a groom", "Ranchi", "Every profile shows family background clearly. We spoke to three families and found the right match for our son."),
+]
+
+
+def create_sample_content():
+    if _defaults_flag("sample_content_loaded"):
+        return
+    stamp = now()
+    for i, (bride, groom, city, photo, text) in enumerate(SAMPLE_STORIES):
+        photo_id = None
+        f = IMAGE_DIR / photo
+        if f.is_file():
+            photo_id = new_id()
+            db.site_images.insert_one({"_id": photo_id, "slot": "story", "content_type": "image/jpeg", "data": f.read_bytes(), "created_at": now_iso()})
+        db.stories.insert_one({
+            "_id": new_id(), "bride_name": bride, "groom_name": groom, "wedding_date": None, "city": city, "story": text,
+            "status": "published", "photo_id": photo_id, "is_sample": True, "submitted_by": None,
+            "created_at": (stamp + timedelta(milliseconds=i)).isoformat(),
+        })
+    for i, (name, place, text) in enumerate(SAMPLE_TESTIMONIALS):
+        db.testimonials.insert_one({
+            "_id": new_id(), "name": name, "place": place, "text": text, "is_sample": True,
+            "created_at": (stamp + timedelta(milliseconds=i)).isoformat(),
+        })
+    _set_defaults_flag("sample_content_loaded")
 
 
 def attach_sample_portraits():
-    """Give sample profiles the bundled portraits, one profile per picture."""
+    """Give sample profiles the bundled portraits, one profile per picture.
+
+    A file name may carry a religion, as in sample-groom-sikh-1.jpg: that picture only goes on a sample
+    profile of that religion, so a man in a turban is not shown on a profile that says Hindu or Muslim.
+    Profiles that get a picture are moved to the top of "recently active" so the home page shows them.
+    """
     if not IMAGE_DIR.is_dir():
         return
     for gender, pattern in (("female", "sample-bride-*.jpg"), ("male", "sample-groom-*.jpg")):
-        for f in sorted(IMAGE_DIR.glob(pattern)):
+        files = sorted(IMAGE_DIR.glob(pattern))
+        # pictures tied to a religion choose first, so the plain ones do not take their profile
+        files.sort(key=lambda f: len(f.stem.split("-")) < 4)
+        for f in files:
             if db.users.find_one({"sample_portrait": f.name}):
                 continue
-            u = db.users.find_one({"is_sample": True, "gender": gender, "photo_count": 0, "email": {"$regex": "^sample"}})
+            parts = f.stem.split("-")
+            q = {"is_sample": True, "gender": gender, "photo_count": 0, "email": {"$regex": "^sample"}, "marital_status": "Never married"}
+            if len(parts) == 4:
+                q["religion"] = parts[2].title()
+            else:
+                q["religion"] = "Hindu"
+            u = db.users.find_one(q)
             if not u:
-                break
+                continue
             pid = new_id()
             db.photos.insert_one({"_id": pid, "user_id": u["_id"], "content_type": "image/jpeg", "data": f.read_bytes(), "created_at": now_iso()})
-            db.users.update_one({"_id": u["_id"]}, {"$set": {"photos": [pid], "primary_photo": pid, "photo_count": 1, "sample_portrait": f.name}})
+            db.users.update_one({"_id": u["_id"]}, {"$set": {
+                "photos": [pid], "primary_photo": pid, "photo_count": 1, "sample_portrait": f.name,
+                "verified": True, "last_active": now_iso(),
+            }})
 
 
 def create_demo_member():
@@ -337,6 +401,8 @@ def run():
     load_default_site_images()
     if settings.SEED_SAMPLE_PROFILES and db.users.count_documents({"role": "user"}) == 0:
         create_sample_profiles(36)
+    if settings.SEED_SAMPLE_PROFILES:
+        create_sample_content()
     if settings.USE_MOCK_DB:
         create_demo_member()
 

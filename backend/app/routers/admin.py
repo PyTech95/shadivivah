@@ -17,7 +17,7 @@ from ..utils import (
     new_id, notify, now, now_iso,
 )
 from .membership import plan_out
-from .public import site_images, story_out
+from .public import site_images, story_out, testimonial_out
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_user)])
 
@@ -84,6 +84,8 @@ def stats():
         "interests_total": db.interests.count_documents({}),
         "interests_accepted": db.interests.count_documents({"status": "accepted"}),
         "sample_profiles": db.users.count_documents({"is_sample": True}),
+        "sample_stories": db.stories.count_documents({"is_sample": True}),
+        "sample_testimonials": db.testimonials.count_documents({"is_sample": True}),
         "registrations": [{"date": d, "count": per_day[d]} for d in days],
         "gender": gender,
         "status": status,
@@ -409,6 +411,31 @@ def all_stories():
     return {"items": [story_out(s) for s in db.stories.find({}).sort("created_at", -1).limit(200)]}
 
 
+@router.post("/stories")
+async def create_story(
+    bride_name: str = Form(...), groom_name: str = Form(...), story: str = Form(...),
+    city: str = Form(""), wedding_date: str = Form(""), file: UploadFile = File(None),
+):
+    """Add a success story from the admin panel, with an optional photo. It is published straight away."""
+    bride, groom, text = bride_name.strip()[:60], groom_name.strip()[:60], story.strip()[:1500]
+    if not bride or not groom or len(text) < 30:
+        raise HTTPException(422, "Add both names and a few lines of the story.")
+    photo_id = None
+    if file is not None:
+        data = await file.read(settings.MAX_PHOTO_BYTES + 1)
+        if data:
+            content_type = checked_image(data)
+            photo_id = new_id()
+            db.site_images.insert_one({"_id": photo_id, "slot": "story", "content_type": content_type, "data": data, "created_at": now_iso()})
+    row = {
+        "_id": new_id(), "bride_name": bride, "groom_name": groom, "wedding_date": wedding_date.strip()[:10] or None,
+        "city": city.strip()[:40] or None, "story": text, "status": "published", "photo_id": photo_id,
+        "submitted_by": None, "created_at": now_iso(),
+    }
+    db.stories.insert_one(row)
+    return story_out(row)
+
+
 @router.patch("/stories/{story_id}")
 def update_story(story_id: str, payload: dict = Body(...)):
     if payload.get("status") not in ("published", "pending"):
@@ -421,7 +448,37 @@ def update_story(story_id: str, payload: dict = Body(...)):
 
 @router.delete("/stories/{story_id}")
 def delete_story(story_id: str):
+    row = db.stories.find_one({"_id": story_id})
+    if row and row.get("photo_id"):
+        db.site_images.delete_one({"_id": row["photo_id"]})
     db.stories.delete_one({"_id": story_id})
+    return {"ok": True}
+
+
+# ---------- testimonials ----------
+
+@router.get("/testimonials")
+def all_testimonials():
+    return {"items": [testimonial_out(t) for t in db.testimonials.find({}).sort("created_at", -1).limit(200)]}
+
+
+@router.post("/testimonials")
+def create_testimonial(payload: dict = Body(...)):
+    name = str(payload.get("name") or "").strip()[:60]
+    text = str(payload.get("text") or "").strip()[:600]
+    if not name or len(text) < 20:
+        raise HTTPException(422, "Add the person's name and at least a sentence of what they said.")
+    row = {
+        "_id": new_id(), "name": name, "place": str(payload.get("place") or "").strip()[:60], "text": text,
+        "is_sample": False, "created_at": now_iso(),
+    }
+    db.testimonials.insert_one(row)
+    return testimonial_out(row)
+
+
+@router.delete("/testimonials/{testimonial_id}")
+def delete_testimonial(testimonial_id: str):
+    db.testimonials.delete_one({"_id": testimonial_id})
     return {"ok": True}
 
 
@@ -467,6 +524,11 @@ def write_settings(payload: dict = Body(...)):
                 changes[key] = max(lo, min(hi, int(payload[key])))
             except (TypeError, ValueError):
                 raise HTTPException(422, f"{key.replace('_', ' ').capitalize()} must be a whole number.")
+    if "instagram_url" in payload:
+        url = str(payload["instagram_url"] or "").strip()[:200]
+        if url and not url.lower().startswith(("https://", "http://")):
+            raise HTTPException(422, "The Instagram link must start with https://")
+        changes["instagram_url"] = url
     if "site_name" in changes and not changes["site_name"]:
         changes["site_name"] = DEFAULT_SETTINGS["site_name"]
     if changes:
@@ -477,6 +539,7 @@ def write_settings(payload: dict = Body(...)):
 # ---------- home page photos ----------
 
 MAX_HERO_IMAGES = 6
+MAX_INSTA_IMAGES = 9
 
 
 @router.get("/site-images")
@@ -486,12 +549,14 @@ def list_site_images():
 
 @router.post("/site-images")
 async def upload_site_image(slot: str = Form(...), file: UploadFile = File(...)):
-    if slot not in ("hero", "journey"):
+    if slot not in ("hero", "journey", "insta"):
         raise HTTPException(422, "Choose where the photo goes.")
     data = await file.read(settings.MAX_PHOTO_BYTES + 1)
     content_type = checked_image(data)
     if slot == "hero" and db.site_images.count_documents({"slot": "hero"}) >= MAX_HERO_IMAGES:
         raise HTTPException(400, f"The slideshow can hold {MAX_HERO_IMAGES} photos. Remove one to add another.")
+    if slot == "insta" and db.site_images.count_documents({"slot": "insta"}) >= MAX_INSTA_IMAGES:
+        raise HTTPException(400, f"The Instagram row can hold {MAX_INSTA_IMAGES} photos. Remove one to add another.")
     if slot == "journey":
         db.site_images.delete_many({"slot": "journey"})
     db.site_images.insert_one({
@@ -521,7 +586,14 @@ def remove_samples():
     ids = [u["_id"] for u in db.users.find({"is_sample": True}, {"_id": 1})]
     for uid in ids:
         delete_member(uid)
-    return {"deleted": len(ids)}
+    stories = list(db.stories.find({"is_sample": True}))
+    for st in stories:
+        if st.get("photo_id"):
+            db.site_images.delete_one({"_id": st["photo_id"]})
+    db.stories.delete_many({"is_sample": True})
+    testimonials = db.testimonials.count_documents({"is_sample": True})
+    db.testimonials.delete_many({"is_sample": True})
+    return {"deleted": len(ids), "stories": len(stories), "testimonials": testimonials}
 
 
 @router.get("/masters")

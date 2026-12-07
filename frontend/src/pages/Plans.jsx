@@ -2,9 +2,43 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../app';
-import { Loading, Modal } from '../components';
-import { daysLeft, formatDate, inr } from '../format';
-import { PlanCard } from './Home';
+import { Icon, Loading, Modal } from '../components';
+import { daysLeft, durationLabel, formatDate, inr } from '../format';
+
+function PlanCard({ plan, current, onChoose, site, busy }) {
+  const free = plan.code === 'free';
+  const features = plan.features.map((f) => {
+    if (!free) return f;
+    if (/limited number/i.test(f)) {
+      return site.launch_free_mode ? 'Open unlimited profiles during the launch offer' : `Open ${site.free_profile_views} full profiles`;
+    }
+    if (/interests every day/i.test(f)) {
+      return site.free_daily_interests > 0 && !site.launch_free_mode ? `Send up to ${site.free_daily_interests} interests a day` : 'Send unlimited interests';
+    }
+    return f;
+  });
+  return (
+    <div className={`plan${plan.recommended ? ' plan-rec' : ''}`}>
+      {plan.recommended && <span className="plan-flag">Recommended</span>}
+      <h3>{plan.name}</h3>
+      <div className="plan-price">
+        {inr(free ? 0 : plan.price)}
+        {!free && <small> for {durationLabel(plan.duration_days)}</small>}
+      </div>
+      <ul className="ticks">
+        {features.map((f) => <li key={f}><Icon name="check" size={16} /><span>{f}</span></li>)}
+      </ul>
+      {current
+        ? <span className="pill pill-good">Your current plan</span>
+        : onChoose && (
+          <button type="button" className={`btn ${plan.recommended ? 'btn-primary' : 'btn-ghost'} btn-block`} disabled={busy}
+            onClick={() => onChoose(plan)}>
+            {free ? 'Register free' : `Choose ${plan.name}`}
+          </button>
+        )}
+    </div>
+  );
+}
 
 function loadRazorpay() {
   return new Promise((resolve, reject) => {

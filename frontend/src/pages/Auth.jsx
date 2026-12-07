@@ -65,9 +65,22 @@ export function Login() {
 
 const STEPS = ['Account', 'Background', 'Education and work', 'Review'];
 
+// Details typed into the short form on the home page arrive here through the router and fill the first step.
+function prefillFrom(state) {
+  const p = state && state.prefill;
+  if (!p || typeof p !== 'object') return {};
+  const out = {};
+  if (typeof p.profile_for === 'string') out.profile_for = p.profile_for.slice(0, 20);
+  if (p.gender === 'male' || p.gender === 'female') out.gender = p.gender;
+  if (typeof p.name === 'string') out.name = p.name.slice(0, 60);
+  if (typeof p.mobile === 'string') out.mobile = p.mobile.slice(0, 14);
+  return out;
+}
+
 export function Register() {
   const { register, user, masters, meta, site } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const [step, setStep] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,6 +88,7 @@ export function Register() {
     profile_for: 'Self', gender: 'female', name: '', dob: '', mobile: '', email: '', password: '',
     religion: '', caste: '', mother_tongue: '', marital_status: 'Never married', height_cm: '', state: '', city: '',
     education: '', profession: '', employed_in: '', annual_income: '', about: '', accept_terms: false,
+    ...prefillFrom(location.state),
   });
   const heights = useMemo(() => heightOptions(meta), [meta]);
 
@@ -132,7 +146,9 @@ export function Register() {
   return (
     <div className="reg-wrap">
       <h1 className="page-title">Register free</h1>
-      <p className="muted">It takes about three minutes. You can add more details and photos afterwards.</p>
+      <p className="muted">{location.state?.prefill
+        ? 'Your name and mobile number are filled in. Add the remaining details to finish.'
+        : 'It takes about three minutes. You can add more details and photos afterwards.'}</p>
       <ol className="stepper">
         {STEPS.map((s, i) => <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>{i + 1}. {s}</li>)}
       </ol>
