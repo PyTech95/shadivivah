@@ -19,7 +19,10 @@ async def lifespan(app: FastAPI):
     seed.run()
     if settings.USE_MOCK_DB:
         print("[shadivivah] Using the in-memory database. Data resets when the server restarts.")
-        if settings.SHOW_TRIAL_LOGINS and not settings.ADMIN_PASSWORD:
+        if settings.REVIEW_MODE:
+            print("[shadivivah] Review logins -> member: demo@shadivivah.com / %s   admin: %s / %s" % (
+                settings.DEMO_PASSWORD, settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD))
+        elif settings.SHOW_TRIAL_LOGINS and not settings.ADMIN_PASSWORD:
             print("[shadivivah] Member login: demo@shadivivah.com / Demo@12345   Admin login: %s / Admin@12345" % settings.ADMIN_EMAIL)
     if settings.JWT_SECRET_IS_TEMPORARY and not settings.USE_MOCK_DB:
         print("[shadivivah] JWT_SECRET is not set. Members will be logged out on every restart. Set it in .env.")

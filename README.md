@@ -77,6 +77,7 @@ npm run dev
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay keys. Until they are set, plans can be activated by hand from the admin panel |
 | `PAYMENT_TEST_MODE` | `1` lets a plan be activated without payment, for testing. Keep `0` in production |
 | `SEED_SAMPLE_PROFILES` | `1` adds 36 sample profiles on first start of an empty database |
+| `REVIEW_MODE` | `1` for a hosted review site in trial mode: trial passwords are derived from `JWT_SECRET`, printed once in the server log, and the Trial logins helper is hidden |
 | `DEMO_PASSWORD`, `SHOW_TRIAL_LOGINS` | Trial mode only. Password of the ready-made member login, and whether the login page shows the Trial logins helper. Set `SHOW_TRIAL_LOGINS=0` on a hosted review site |
 
 Frontend: `frontend/.env` with `VITE_API_URL=https://your-api-host` is only needed when the frontend is hosted separately from the backend.
