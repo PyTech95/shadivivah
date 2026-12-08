@@ -4,6 +4,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-
 import { api, photoUrl } from './api';
 import { useApp } from './app';
 import { brideOrGroom, cmToFeet, timeAgo } from './format';
+import { IS_APP } from './platform';
 
 /* ---------- icons ---------- */
 
@@ -403,7 +404,73 @@ function Notifications() {
   );
 }
 
+/* ---------- app shell: top bar and bottom tabs (the Android / iOS build) ---------- */
+
+// Screens that have their own bottom tab. Every other screen shows a back arrow in the app bar.
+const TAB_ROOTS = ['/', '/search', '/plans', '/login', '/my', '/my/matches', '/my/interests', '/admin'];
+
+function AppBar() {
+  const { user, site, offline, waking } = useApp();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const deep = !TAB_ROOTS.includes(pathname);
+  const back = () => { if (window.history.state && window.history.state.idx > 0) navigate(-1); else navigate('/'); };
+  return (
+    <header className="site-header app-bar">
+      {offline && <div className="offline-bar">Cannot reach the server. Check your internet connection. Trying again…</div>}
+      {!offline && waking && <div className="offline-bar waking-bar">Connecting to the server. The first load can take up to a minute.</div>}
+      <div className="wrap header-row">
+        {deep && <button type="button" className="icon-btn app-back" onClick={back} aria-label="Back"><Icon name="left" size={22} /></button>}
+        <Link to="/" className="brand" aria-label={`${site.site_name} home`}>
+          <span className="brand-hi">शादीविवाह</span><span className="brand-en">.com</span>
+        </Link>
+        <div className="header-right">
+          {!user && pathname !== '/register' && <Link to="/register" className="btn btn-primary btn-sm">Register free</Link>}
+          {user && <Notifications />}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export function AppTabs() {
+  const { user } = useApp();
+  const { pathname } = useLocation();
+  const c = user?.counts || {};
+  let tabs;
+  if (!user) tabs = [['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Search'], ['plans', '/plans', 'crown', 'Plans'], ['account', '/login', 'user', 'Log in']];
+  else if (user.role === 'admin') tabs = [['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Search'], ['admin', '/admin', 'shield', 'Admin']];
+  else {
+    tabs = [
+      ['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Search'], ['matches', '/my/matches', 'heart', 'Matches'],
+      ['inbox', '/my/interests', 'mail', 'Inbox', (c.interests_pending || 0) + (c.unread_messages || 0)], ['me', '/my', 'user', 'Me'],
+    ];
+  }
+  const active = pathname.startsWith('/admin') ? 'admin'
+    : pathname === '/my/matches' ? 'matches'
+      : pathname === '/my/interests' || pathname === '/my/messages' ? 'inbox'
+        : pathname.startsWith('/my') ? 'me'
+          : pathname === '/search' || pathname.startsWith('/profile/') ? 'search'
+            : pathname === '/plans' ? 'plans'
+              : pathname === '/login' || pathname === '/register' ? 'account'
+                : pathname === '/' ? 'home' : '';
+  return (
+    <nav className="app-tabs" aria-label="App sections">
+      {tabs.map(([key, to, icon, label, count]) => (
+        <Link key={key} to={to} className={active === key ? 'on' : ''} aria-current={active === key ? 'page' : undefined}>
+          <span className="app-tab-icon"><Icon name={icon} size={23} />{count > 0 && <b>{count > 99 ? '99+' : count}</b>}</span>
+          <span>{label}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export function Header() {
+  return IS_APP ? <AppBar /> : <SiteHeader />;
+}
+
+function SiteHeader() {
   const { user, logout, site, offline } = useApp();
   const [menu, setMenu] = useState(false);
   const [nav, setNav] = useState(false);

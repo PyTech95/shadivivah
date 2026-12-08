@@ -1,8 +1,9 @@
 // Admin panel: dashboard, members, approvals, plans, payments, reports, stories, testimonials, enquiries, settings.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { api, siteImageUrl, toQuery } from '../api';
 import { useApp } from '../app';
+import { IS_APP } from '../platform';
 import { Confirm, Empty, Field, Icon, Loading, Modal, Pager, Photo, Select, Toggle } from '../components';
 import { cmToFeet, durationLabel, formatDate, incomeLabel, inr, timeAgo } from '../format';
 import { shrink } from '../image';
@@ -895,6 +896,8 @@ function SettingsAdmin() {
 /* ---------- shell ---------- */
 
 export default function Admin() {
+  const { logout } = useApp();
+  const navigate = useNavigate();
   const [s, setS] = useState(null);
   useEffect(() => { api('/admin/stats').then(setS).catch(() => {}); }, []);
   const link = (to, icon, label, count, end) => (
@@ -914,6 +917,7 @@ export default function Admin() {
         {link('/admin/testimonials', 'chat', 'Testimonials')}
         {link('/admin/enquiries', 'mail', 'Enquiries', s?.open_enquiries)}
         {link('/admin/settings', 'filter', 'Settings')}
+        {IS_APP && <button type="button" className="side-logout" onClick={() => { logout(); navigate('/'); }}><Icon name="logout" size={17} /> Log out</button>}
       </nav>
       <div className="stack">
         <Routes>

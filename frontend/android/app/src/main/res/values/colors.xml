@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand pink behind the launch screen, white behind the status and navigation bars. -->
+    <color name="brand">#B0134F</color>
+    <color name="app_background">#FFFFFF</color>
+</resources>

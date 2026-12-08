@@ -6,9 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:app": "vite build --mode app --outDir dist-app --emptyOutDir",
+    "android:sync": "npm run build:app && cap sync android"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
     "@fontsource/mukta": "^5.3.1",
     "@fontsource/rozha-one": "^5.3.1",
     "react": "^18.3.1",
@@ -16,6 +21,7 @@
     "react-router-dom": "^6.26.2"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
     "@vitejs/plugin-react": "^4.3.1",
     "vite": "^5.4.8"
   }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../app';
+import { IS_APP } from '../platform';
 import {
   Badges, CheckList, Confirm, Empty, Field, Icon, Loading, Pager, Photo, ProfileRow, ProfileTile, Select, Toggle, facts,
 } from '../components';
@@ -755,7 +756,8 @@ function Settings() {
 /* ---------- shell ---------- */
 
 export default function Dashboard() {
-  const { user } = useApp();
+  const { user, logout } = useApp();
+  const navigate = useNavigate();
   if (user.role === 'admin') return <Navigate to="/admin" replace />;
   const c = user.counts;
   const link = (to, icon, label, count, end) => (
@@ -775,6 +777,7 @@ export default function Dashboard() {
         {link('/my/photos', 'camera', 'Photos')}
         {link('/my/membership', 'crown', 'Membership')}
         {link('/my/settings', 'lock', 'Settings')}
+        {IS_APP && <button type="button" className="side-logout" onClick={() => { logout(); navigate('/'); }}><Icon name="logout" size={17} /> Log out</button>}
       </nav>
       <div className="stack">
         {user.status === 'pending' && (

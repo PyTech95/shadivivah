@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './app';
-import { Footer, Header, RequireAuth, Toasts, UpgradePrompt } from './components';
+import { AppTabs, Footer, Header, RequireAuth, Toasts, UpgradePrompt } from './components';
+import { IS_APP } from './platform';
 import Admin from './pages/Admin';
 import { Login, Register } from './pages/Auth';
 import Dashboard from './pages/Dashboard';
@@ -30,7 +31,28 @@ function Title() {
   return null;
 }
 
+// App build only: phone back button, and the bottom tabs step aside while the keyboard is open.
+function useAppShell() {
+  useEffect(() => {
+    if (!IS_APP) return undefined;
+    const root = document.documentElement;
+    root.classList.add('app');
+    const typing = (e) => /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && !/^(checkbox|radio|file|range|button|submit)$/.test(e.target.type);
+    const onIn = (e) => { if (typing(e)) root.classList.add('typing'); };
+    const onOut = () => root.classList.remove('typing');
+    document.addEventListener('focusin', onIn);
+    document.addEventListener('focusout', onOut);
+    let handle = null;
+    let gone = false;
+    import('@capacitor/app').then(({ App: Native }) => Native.addListener('backButton', ({ canGoBack }) => {
+      if (canGoBack) window.history.back(); else Native.exitApp();
+    })).then((h) => { if (gone) h.remove(); else handle = h; }).catch(() => { /* opened in a browser: no phone back button */ });
+    return () => { gone = true; if (handle) handle.remove(); document.removeEventListener('focusin', onIn); document.removeEventListener('focusout', onOut); };
+  }, []);
+}
+
 function App() {
+  useAppShell();
   return (
     <>
       <ScrollToTop />
@@ -57,6 +79,7 @@ function App() {
         </Routes>
       </main>
       <Footer />
+      {IS_APP && <AppTabs />}
       <Toasts />
       <UpgradePrompt />
     </>

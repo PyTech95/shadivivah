@@ -1,0 +1,67 @@
+name: Android APK
+
+# Builds the review APK of the mobile app and publishes it on the Releases page.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Build the app screens and copy them into the Android project
+        run: npm run android:sync
+
+      - name: Build the APK
+        working-directory: frontend/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/ShadiVivah-review.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShadiVivah-review-apk
+          path: ${{ runner.temp }}/ShadiVivah-review.apk
+
+      - name: Publish on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete app-review --yes --cleanup-tag || true
+          gh release create app-review "$RUNNER_TEMP/ShadiVivah-review.apk" \
+            --title "ShadiVivah app (review build)" \
+            --notes "Review build of the Android app from commit ${GITHUB_SHA::7}. It talks to the trial server, so data resets when that server restarts. Not for the Play Store." \
+            --target "$GITHUB_SHA"

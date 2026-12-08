@@ -741,3 +741,43 @@ html { scroll-behavior: smooth; }
   .quick-reg .btn-accent::after { display: none; }
   .voice { transform: none; }
 }
+
+/* ---------- app mode: the Android / iOS build (class "app" on <html>) ---------- */
+.app { -webkit-tap-highlight-color: transparent; }
+.app body { overscroll-behavior-y: none; }
+.app #root { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
+.app .site-header { padding-top: env(safe-area-inset-top, 0px); }
+.app .header-row { min-height: 56px; gap: 6px; }
+.app .header-row .brand { margin-right: auto; }
+.app .header-right { order: 0; }
+.app-back { margin-left: -8px; }
+.waking-bar { background: var(--haldi); color: var(--ink); }
+
+.app-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: flex; background: var(--paper); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -6px 18px rgba(42, 20, 32, .07); }
+.app-tabs a { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px 7px; position: relative; color: var(--ink-2); font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; }
+.app-tabs a:hover { text-decoration: none; }
+.app-tabs a.on { color: var(--rani); }
+.app-tabs a.on::before { content: ''; position: absolute; top: 0; width: 36px; height: 4px; border-radius: 0 0 6px 6px; background: var(--rani); }
+.app-tab-icon { position: relative; display: inline-flex; }
+.app-tab-icon b { position: absolute; top: -6px; left: 14px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--rani); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.app.typing .app-tabs { display: none; }
+.app.typing #root { padding-bottom: 0; }
+
+.side-logout { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--danger); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+
+.app .mobile-cta { display: none; }
+.app .toasts { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
+.app .to-top, .app .to-top.lifted { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.app .site-footer, .app body:has(.mobile-cta) .site-footer { padding-bottom: 0; }
+.app .footer-grid { grid-template-columns: 1fr 1fr; gap: 16px 20px; padding-top: 22px; padding-bottom: 12px; }
+.app .footer-grid > div:first-child { grid-column: 1 / -1; }
+.app .footer-grid > div:nth-child(2) { display: none; }
+
+/* ---------- phone fixes shared by the website and the app ---------- */
+/* a page that is both .wrap and .section keeps its side padding (".section" alone would reset it) */
+.wrap.section { padding-left: 20px; padding-right: 20px; }
+@media (max-width: 760px) {
+  /* people rows: the action buttons drop under the text instead of squeezing it */
+  .list-row { flex-wrap: wrap; align-items: flex-start; }
+  .list-row > .row { flex-basis: 100%; padding-left: 70px; }
+}

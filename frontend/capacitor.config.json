@@ -1,0 +1,11 @@
+{
+  "appId": "com.shadivivah.app",
+  "appName": "ShadiVivah",
+  "webDir": "dist-app",
+  "backgroundColor": "#FFFFFF",
+  "plugins": {
+    "SystemBars": {
+      "style": "LIGHT"
+    }
+  }
+}

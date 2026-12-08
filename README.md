@@ -141,6 +141,22 @@ TEST_MONGO_URL="mongodb+srv://..." python tests/smoke_test.py    # same checks o
 - **Success stories and testimonials:** two stories (`story-1.jpg`, `story-2.jpg`) and three testimonials are seeded as placeholders and shown with a Sample label. They are invented. Replace them with real ones, given with permission, before launch.
 - **Instagram row:** `insta-*.jpg` are loaded as the first photos. The row shows photos uploaded in Admin > Settings (up to 9) and links to the Instagram page set there. It is not an automatic feed: pulling posts live from Instagram needs the client's Instagram business account connected through Meta's API.
 
+## Mobile app (Android)
+
+The app is the same React screens packaged with Capacitor, with an app bar and bottom tabs in place of the website header and footer (`src/platform.js`, class `app` on `<html>`). It talks to the server named in `frontend/.env.app`.
+
+```bash
+cd frontend
+npm run build:app          # app screens into dist-app
+npx cap sync android       # copy them into frontend/android
+cd android && ./gradlew assembleDebug    # needs JDK 21 and the Android SDK
+```
+
+- Every push that touches `frontend/` builds a review APK on GitHub Actions (`.github/workflows/android-apk.yml`) and publishes it on the repository's Releases page as `ShadiVivah-review.apk`.
+- Review APKs are signed with `frontend/android/app/review.keystore`, which is in the repository on purpose so each build installs over the last. The Play Store build needs the owner's own upload key, a release build (`bundleRelease`) and the final application id: `com.shadivivah.app` cannot be changed after the first upload.
+- The server must allow the app's origin (`https://localhost`, and `capacitor://localhost` for iOS) in `CORS_ORIGINS`; both are in the default.
+- iOS: `npm i @capacitor/ios && npx cap add ios` on a Mac with Xcode and an Apple developer account.
+
 ## Not included yet
 
 These need accounts with outside providers, so they are left as the next step:

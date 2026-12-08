@@ -48,7 +48,9 @@ class Settings:
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "") or (_derived(JWT_SECRET, "admin") if REVIEW_MODE else "")
 
     # Browser origins allowed to call the API (comma separated)
-    CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+    # Origins allowed to call the API from a browser: the Vite dev server, and the mobile app,
+    # whose pages are served from inside the app at https://localhost (Android) or capacitor://localhost (iOS).
+    CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,https://localhost,capacitor://localhost").split(",") if o.strip()]
 
     # Razorpay. Leave empty until the client's keys are ready.
     RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()

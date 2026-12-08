@@ -1,6 +1,7 @@
 // App-wide state: the logged-in member, site settings/drop-down lists, toasts and the upgrade prompt.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, getToken, setToken } from './api';
+import { IS_APP } from './platform';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -10,6 +11,7 @@ export function AppProvider({ children }) {
   const [meta, setMeta] = useState(null);
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [paywall, setPaywall] = useState(null);
 
@@ -32,20 +34,38 @@ export function AppProvider({ children }) {
   }, []);
 
   const loadMeta = useCallback(async () => {
+    // A server that was asleep can take a while to answer the first call: say so instead of looking frozen.
+    const slow = setTimeout(() => setWaking(true), 3500);
     try {
       setMeta(await api('/meta'));
       setOffline(false);
+      return true;
     } catch {
       setOffline(true);
+      return false;
+    } finally {
+      clearTimeout(slow);
+      setWaking(false);
     }
   }, []);
 
   useEffect(() => {
+    let stopped = false;
+    let timer = 0;
     (async () => {
-      await loadMeta();
+      let ok = await loadMeta();
       await refresh();
       setReady(true);
+      // In the app there is no reload button, so keep trying until the server answers.
+      const retry = async () => {
+        if (stopped || ok) return;
+        ok = await loadMeta();
+        if (ok) await refresh();
+        else timer = setTimeout(retry, 7000);
+      };
+      if (!ok && IS_APP) timer = setTimeout(retry, 7000);
     })();
+    return () => { stopped = true; clearTimeout(timer); };
   }, [loadMeta, refresh]);
 
   const login = useCallback(async (identifier, password) => {
@@ -74,11 +94,11 @@ export function AppProvider({ children }) {
   }, []);
 
   const value = useMemo(() => ({
-    user, setUser, meta, ready, offline, toasts, toast, refresh, loadMeta, login, register, logout,
+    user, setUser, meta, ready, offline, waking, toasts, toast, refresh, loadMeta, login, register, logout,
     paywall, setPaywall, handleLimit,
     masters: meta?.masters || null,
     site: meta?.settings || { site_name: 'ShadiVivah.com' },
-  }), [user, meta, ready, offline, toasts, toast, refresh, loadMeta, login, register, logout, paywall, handleLimit]);
+  }), [user, meta, ready, offline, waking, toasts, toast, refresh, loadMeta, login, register, logout, paywall, handleLimit]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
