@@ -80,7 +80,11 @@ with TestClient(app) as c:
     check("the turban portrait is on a Sikh groom", [p["religion"] for p in with_photos if p["gender"] == "male"].count("Sikh") == 1
           and sum(1 for p in with_photos if p["gender"] == "male") == 2, str([(p["gender"], p["religion"]) for p in with_photos]))
     check("portrait profiles show on the home page", sum(1 for p in home["featured"] if p["photo"]) == 4)
-    check("home has featured profiles and 4 plans", len(home["featured"]) == 8 and len(home["plans"]) == 4)
+    check("home has featured profiles and 7 plans", len(home["featured"]) == 8 and len(home["plans"]) == 7)
+    check("plans come in three durations", sorted({p["duration_days"] for p in home["plans"] if p["price"]}) == [90, 180, 365])
+    check("cards carry lifestyle labels and a prompt", all(p["lifestyle"] and p["prompt"] for p in home["featured"]) and len(home["cities"]) > 3)
+    fit = c.get("/api/search", params={"lifestyle": ["Non-smoker", "Fitness & outdoors"], "page_size": 50}).json()
+    check("lifestyle filter narrows the search", 0 < fit["total"] < 36 and all("Fitness & outdoors" in p["lifestyle"] and "Non-smoker" in p["lifestyle"] for p in fit["items"]), str(fit["total"]))
     check("guests see short names", all(p["name"].endswith(".") for p in home["featured"]))
 
     # ----- registration rules -----
@@ -170,6 +174,11 @@ with TestClient(app) as c:
     # ----- matches -----
     m = c.get("/api/matches", headers=auth(bt)).json()
     check("matches are opposite gender with a score", m["total"] > 0 and all(p["gender"] == "male" for p in m["items"]) and "match_percent" in m["items"][0])
+    best = c.get("/api/search", params={"gender": "male", "sort": "match", "page_size": 12}, headers=auth(bt)).json()["items"]
+    scores = [p.get("match_percent", -1) for p in best]
+    check("search can sort by match for members", scores == sorted(scores, reverse=True) and scores[0] > 0, str(scores))
+    r = c.put("/api/me/profile", json={"interests": ["Travel", "Music", "Not a real one"], "ideal_sunday": "Chai and a long walk.", "looking_for": "Someone kind."}, headers=auth(bt))
+    check("member saves interests and prompts", r.status_code == 200 and r.json()["interests"] == ["Travel", "Music"] and r.json()["ideal_sunday"].startswith("Chai"), r.text[:200])
 
     # ----- free view limit -----
     grooms = [p["id"] for p in c.get("/api/search", params={"gender": "male", "page_size": 30}, headers=auth(bt)).json()["items"] if p["id"] != groom_id]
@@ -215,10 +224,10 @@ with TestClient(app) as c:
     check("free member cannot chat", r.status_code == 402)
 
     # ----- membership -----
-    r = c.post("/api/membership/checkout", json={"plan_code": "gold"}, headers=auth(gt))
+    r = c.post("/api/membership/checkout", json={"plan_code": "pro-6"}, headers=auth(gt))
     check("checkout opens in test mode", r.status_code == 200 and r.json()["mode"] == "test", r.text)
     r = c.post("/api/membership/test-pay", json={"payment_id": r.json()["payment_id"]}, headers=auth(gt))
-    check("test payment activates Gold", r.status_code == 200 and r.json()["user"]["membership"]["plan_code"] == "gold")
+    check("test payment activates Pro", r.status_code == 200 and r.json()["user"]["membership"]["plan_code"] == "pro-6")
     check("free plan cannot be bought", c.post("/api/membership/checkout", json={"plan_code": "free"}, headers=auth(gt)).status_code == 404)
     r = c.post(f"/api/messages/{bride_id}", json={"text": "Namaste ji"}, headers=auth(gt))
     check("paid member can chat", r.status_code == 200)
@@ -227,14 +236,14 @@ with TestClient(app) as c:
     conv = c.get("/api/conversations", headers=auth(bt)).json()
     check("conversation list", len(conv["items"]) == 1 and conv["items"][0]["last"]["text"] == "Namaste ji")
     r = c.post(f"/api/profiles/{bride_id}/contact", headers=auth(gt))
-    check("paid member unlocks contact", r.status_code == 200 and r.json()["contact"]["mobile"] == "9876543210" and r.json()["contact_views_left"] == 74)
+    check("paid member unlocks contact", r.status_code == 200 and r.json()["contact"]["mobile"] == "9876543210" and r.json()["contact_views_left"] == 44)
     r = c.post(f"/api/profiles/{bride_id}/contact", headers=auth(gt))
     check("second look does not use quota", "contact_views_left" not in r.json())
     brides = [p["id"] for p in c.get("/api/search", params={"gender": "female", "page_size": 30}, headers=auth(gt)).json()["items"]]
     codes = [c.get(f"/api/profiles/{pid}", headers=auth(gt)).status_code for pid in brides[:14]]
     check("paid member views without limit", all(code == 200 for code in codes))
     hist = c.get("/api/membership/history", headers=auth(gt)).json()
-    check("payment history", len(hist["items"]) == 1 and hist["items"][0]["amount"] == 2499)
+    check("payment history", len(hist["items"]) == 1 and hist["items"][0]["amount"] == 3799)
 
     # ----- shortlist, visitors, block, report -----
     c.post(f"/api/shortlist/{grooms[0]}", headers=auth(bt))
@@ -285,20 +294,20 @@ with TestClient(app) as c:
     check("admin sees enquiry", len(c.get("/api/admin/enquiries", headers=auth(at)).json()["items"]) == 1)
 
     # ----- admin: plans, payments, reports, manual plan, reset, export -----
-    r = c.put("/api/admin/plans/silver", json={"price": 999, "contact_views": 25}, headers=auth(at))
+    r = c.put("/api/admin/plans/pro-3", json={"price": 999, "contact_views": 25}, headers=auth(at))
     check("admin edits plan price", r.json()["price"] == 999 and r.json()["contact_views"] == 25)
-    check("public plans show new price", [p for p in c.get("/api/plans").json()["items"] if p["code"] == "silver"][0]["price"] == 999)
+    check("public plans show new price", [p for p in c.get("/api/plans").json()["items"] if p["code"] == "pro-3"][0]["price"] == 999)
     r = c.post("/api/admin/plans", json={"name": "Diamond", "price": 7999, "duration_days": 365, "contact_views": 500, "can_message": True, "features": "Everything\nRelationship manager"}, headers=auth(at))
     check("admin adds plan", r.status_code == 200 and r.json()["code"] == "diamond" and len(r.json()["features"]) == 2)
     check("admin deletes plan", c.delete("/api/admin/plans/diamond", headers=auth(at)).status_code == 200)
     check("free plan protected", c.delete("/api/admin/plans/free", headers=auth(at)).status_code == 400)
     pay = c.get("/api/admin/payments", headers=auth(at)).json()
     check("payments list", pay["total"] == 1 and pay["items"][0]["member_name"] == "Test Groom")
-    r = c.post(f"/api/admin/members/{bride_id}/membership", json={"plan_code": "silver", "amount": 900, "note": "Cash at office"}, headers=auth(at))
-    check("admin activates plan by hand", r.json()["membership"]["plan_code"] == "silver")
+    r = c.post(f"/api/admin/members/{bride_id}/membership", json={"plan_code": "pro-3", "amount": 900, "note": "Cash at office"}, headers=auth(at))
+    check("admin activates plan by hand", r.json()["membership"]["plan_code"] == "pro-3")
     check("bride can now reply in chat", c.post(f"/api/messages/{groom_id}", json={"text": "Namaste"}, headers=auth(bt)).status_code == 200)
     st = c.get("/api/admin/stats", headers=auth(at)).json()
-    check("stats: revenue and paid members", st["revenue_total"] == 2499 + 900 and st["paid_members"] >= 2 and len(st["registrations"]) == 14)
+    check("stats: revenue and paid members", st["revenue_total"] == 3799 + 900 and st["paid_members"] >= 2 and len(st["registrations"]) == 14)
     rep = c.get("/api/admin/reports", headers=auth(at)).json()
     check("reports list", len(rep["items"]) == 1 and rep["items"][0]["reason"] == "Fake profile")
     c.patch(f"/api/admin/reports/{rep['items'][0]['id']}", json={"status": "resolved", "block_member": True, "admin_note": "Blocked"}, headers=auth(at))

@@ -4,11 +4,12 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
+from .. import masters as M
 from ..db import db
 from ..security import active_member, current_user, optional_user
 from ..services import maintenance, privacy_of, views_info
 from ..utils import (
-    accepted_ids, blocked_ids, card, dob_range, find_member, full, get_settings, has_paid,
+    VEG_DIETS, accepted_ids, blocked_ids, card, dob_range, find_member, full, get_settings, has_paid,
     interest_between, match_details, new_id, now_iso, unlimited,
 )
 
@@ -56,6 +57,7 @@ def search(
     profession: List[str] = Query(default=[]),
     state: List[str] = Query(default=[]),
     diet: List[str] = Query(default=[]),
+    lifestyle: List[str] = Query(default=[]),
     manglik: Optional[str] = None,
     income_min: Optional[int] = None,
     city: Optional[str] = None,
@@ -102,12 +104,39 @@ def search(
             q["photo_count"] = {"$gt": 0}
         if verified_only:
             q["verified"] = True
+        # lifestyle labels: two come from the smoking and diet answers, the rest are interests the member picked
+        wanted = [v for v in lifestyle if v in M.LIFESTYLE]
+        extra = []
+        if "Non-smoker" in wanted:
+            extra.append({"smoke": "No"})
+        if "Vegetarian" in wanted:
+            extra.append({"diet": {"$in": list(VEG_DIETS)}})
+        picked = [v for v in wanted if v in M.INTERESTS]
+        if picked:
+            extra.append({"interests": {"$all": picked}})
+        if extra:
+            q["$and"] = extra
 
     total = db.users.count_documents(q)
     page, page_size, pages = _paginate(page, page_size, total)
-    rows = db.users.find(q).sort(SORTS.get(sort, SORTS["relevance"])).skip((page - 1) * page_size).limit(page_size)
     acc = accepted_ids(viewer)
-    return {"items": [card(u, viewer, acc) for u in rows], "total": total, "page": page, "pages": pages}
+    member = bool(viewer and viewer.get("role") == "user")
+
+    def with_match(u):
+        c = card(u, viewer, acc)
+        if member and u["_id"] != viewer["_id"]:
+            m = match_details(viewer, u)
+            if m:
+                c["match_percent"] = m["percent"]
+        return c
+
+    if sort == "match" and member:
+        # best fit first: score a generous slice of the results, then page through it
+        scored = [with_match(u) for u in db.users.find(q).sort(SORTS["relevance"]).limit(400)]
+        scored.sort(key=lambda c: c.get("match_percent", -1), reverse=True)
+        return {"items": scored[(page - 1) * page_size: page * page_size], "total": total, "page": page, "pages": pages}
+    rows = db.users.find(q).sort(SORTS.get(sort, SORTS["relevance"])).skip((page - 1) * page_size).limit(page_size)
+    return {"items": [with_match(u) for u in rows], "total": total, "page": page, "pages": pages}
 
 
 @router.get("/matches")

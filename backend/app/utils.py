@@ -160,6 +160,22 @@ def photo_visible(target, viewer, accepted=False):
     return True
 
 
+VEG_DIETS = ("Vegetarian", "Jain", "Vegan")
+
+
+def lifestyle_tags(u):
+    """Short lifestyle labels for a profile: two worked out from the smoking and diet answers, the rest chosen by the member."""
+    tags = []
+    if u.get("smoke") == "No":
+        tags.append("Non-smoker")
+    if u.get("diet") in VEG_DIETS:
+        tags.append("Vegetarian")
+    for t in u.get("interests") or []:
+        if t not in tags:
+            tags.append(t)
+    return tags
+
+
 def card(u, viewer=None, accepted=frozenset()):
     """Short version of a profile, used in lists."""
     show_photo = photo_visible(u, viewer, u["_id"] in accepted)
@@ -189,6 +205,8 @@ def card(u, viewer=None, accepted=frozenset()):
         "last_active": u.get("last_active"),
         "about_short": (u.get("about") or "")[:160],
         "profile_for": u.get("profile_for"),
+        "lifestyle": lifestyle_tags(u),
+        "prompt": (u.get("ideal_sunday") or "")[:200],
     }
 
 
@@ -196,6 +214,7 @@ EXTRA_FIELDS = [
     "sub_caste", "gotra", "manglik", "education_detail", "employed_in", "company", "diet", "smoke", "drink",
     "about", "father_occupation", "mother_occupation", "brothers", "sisters", "family_type", "family_values",
     "family_status", "family_city", "birth_time", "birth_place", "rashi", "created_at",
+    "interests", "ideal_sunday", "looking_for",
 ]
 
 
@@ -225,34 +244,93 @@ def completion(u):
     return round(100 * done / len(COMPLETION_FIELDS))
 
 
+MATCH_GROUPS = ["Lifestyle and daily habits", "City and work", "Family and cultural values", "Age and height"]
+
+
 def match_details(viewer, t):
-    """How well profile t fits the viewer's partner preferences."""
-    p = (viewer or {}).get("partner") or {}
+    """How well profile t fits the viewer.
+
+    Each check is either one of the viewer's stated partner preferences, or something the two profiles
+    have in common where no preference was stated. Checks are grouped so the profile page can show a
+    short breakdown; the percentage is simply the share of checks that pass.
+    """
+    v = viewer or {}
+    if v.get("role") != "user":
+        return None
+    p = v.get("partner") or {}
     checks = []
 
-    def add(label, ok):
-        checks.append({"label": label, "ok": bool(ok)})
+    def add(group, label, ok):
+        checks.append({"group": MATCH_GROUPS[group], "label": label, "ok": bool(ok)})
 
+    def same(key):
+        return v.get(key) and t.get(key) and v.get(key) == t.get(key)
+
+    def both(key):
+        return v.get(key) not in (None, "") and t.get(key) not in (None, "")
+
+    # lifestyle and daily habits
+    if p.get("diet"):
+        add(0, "Diet", t.get("diet") in p["diet"])
+    elif both("diet"):
+        add(0, "Diet", (v["diet"] in VEG_DIETS) == (t["diet"] in VEG_DIETS))
+    if both("smoke"):
+        add(0, "Smoking", same("smoke"))
+    if both("drink"):
+        add(0, "Drinking", same("drink"))
+    mine, theirs = lifestyle_tags(v), lifestyle_tags(t)
+    common = [x for x in mine if x in theirs]
+    if v.get("interests") and t.get("interests"):
+        add(0, "Shared interests", any(x in t["interests"] for x in v["interests"]))
+
+    # city and work
+    if p.get("state"):
+        add(1, "State", t.get("state") in p["state"])
+    elif both("state"):
+        add(1, "Same state", same("state"))
+    for key, label in (("education", "Education"), ("profession", "Profession")):
+        if p.get(key):
+            add(1, label, t.get(key) in p[key])
+    if p.get("income_min"):
+        add(1, "Income", (t.get("annual_income") or 0) >= p["income_min"])
+
+    # family and cultural values
+    if p.get("religion"):
+        add(2, "Religion", t.get("religion") in p["religion"])
+    elif both("religion"):
+        add(2, "Religion", same("religion"))
+    if p.get("caste"):
+        add(2, "Community", t.get("caste") in p["caste"])
+    if p.get("mother_tongue"):
+        add(2, "Mother tongue", t.get("mother_tongue") in p["mother_tongue"])
+    elif both("mother_tongue"):
+        add(2, "Mother tongue", same("mother_tongue"))
+    if p.get("marital_status"):
+        add(2, "Marital status", t.get("marital_status") in p["marital_status"])
+    if p.get("manglik") and p["manglik"] != "Any":
+        add(2, "Manglik", t.get("manglik") == p["manglik"])
+    if both("family_values"):
+        add(2, "Family values", same("family_values"))
+
+    # age and height
     age = age_from_dob(t.get("dob")) or 0
     if p.get("age_min") or p.get("age_max"):
-        add("Age", (not p.get("age_min") or age >= p["age_min"]) and (not p.get("age_max") or age <= p["age_max"]))
+        add(3, "Age", (not p.get("age_min") or age >= p["age_min"]) and (not p.get("age_max") or age <= p["age_max"]))
     if p.get("height_min") or p.get("height_max"):
         h = t.get("height_cm") or 0
-        add("Height", (not p.get("height_min") or h >= p["height_min"]) and (not p.get("height_max") or h <= p["height_max"]))
-    for key, label in [
-        ("marital_status", "Marital status"), ("religion", "Religion"), ("caste", "Community"),
-        ("mother_tongue", "Mother tongue"), ("education", "Education"), ("profession", "Profession"),
-        ("state", "State"), ("diet", "Diet"),
-    ]:
-        if p.get(key):
-            add(label, t.get(key) in p[key])
-    if p.get("income_min"):
-        add("Income", (t.get("annual_income") or 0) >= p["income_min"])
-    if p.get("manglik") and p["manglik"] != "Any":
-        add("Manglik", t.get("manglik") == p["manglik"])
+        add(3, "Height", (not p.get("height_min") or h >= p["height_min"]) and (not p.get("height_max") or h <= p["height_max"]))
+
     if not checks:
         return None
-    return {"percent": round(100 * sum(1 for c in checks if c["ok"]) / len(checks)), "checks": checks}
+    groups = []
+    for name in MATCH_GROUPS:
+        part = [c for c in checks if c["group"] == name]
+        if part:
+            groups.append({"label": name, "percent": round(100 * sum(1 for c in part if c["ok"]) / len(part)), "ok": sum(1 for c in part if c["ok"]), "total": len(part)})
+    return {
+        "percent": round(100 * sum(1 for c in checks if c["ok"]) / len(checks)),
+        "checks": checks, "groups": groups, "common": common,
+    }
 
 
 def notify(user_id, kind, text, link=""):

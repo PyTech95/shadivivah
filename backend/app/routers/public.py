@@ -5,7 +5,7 @@ from .. import masters
 from ..config import settings
 from ..db import db
 from ..security import current_user, optional_user
-from ..utils import card, get_settings, new_id, now_iso
+from ..utils import card, get_settings, match_details, new_id, now_iso
 from ..validate import EMAIL_RE
 from .membership import plan_out, razorpay_ready
 from .profiles import REPORT_REASONS, base_query
@@ -51,8 +51,23 @@ def home(viewer=Depends(optional_user)):
     featured = list(db.users.find(q).sort([("boost", -1), ("photo_count", -1), ("verified", -1), ("last_active", -1)]).limit(8))
     stories = db.stories.find({"status": "published"}).sort("created_at", -1).limit(3)
     plans = db.plans.find({"active": {"$ne": False}}).sort("sort", 1)
+
+    def featured_card(u):
+        c = card(u, viewer)
+        m = match_details(viewer, u) if viewer and u["_id"] != viewer["_id"] else None
+        if m:
+            c["match_percent"] = m["percent"]
+        return c
+
+    # cities with the most live profiles, for the quick finder on the home page
+    counts = {}
+    for u in db.users.find(q, {"city": 1}):
+        if u.get("city"):
+            counts[u["city"]] = counts.get(u["city"], 0) + 1
+    cities = [c for c, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12]]
     return {
-        "featured": [card(u, viewer) for u in featured],
+        "featured": [featured_card(u) for u in featured],
+        "cities": cities,
         "stories": [story_out(s) for s in stories],
         "plans": [plan_out(p) for p in plans],
         "testimonials": [testimonial_out(t) for t in db.testimonials.find({}).sort("created_at", -1).limit(9)],

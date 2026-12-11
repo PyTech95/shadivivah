@@ -1,196 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, siteImageUrl, toQuery } from '../api';
+import { api, photoUrl, siteImageUrl, toQuery } from '../api';
 import { useApp } from '../app';
-import { Field, Icon, ProfileTile, Segmented, Select } from '../components';
-import { formatDate } from '../format';
+import { CardPhoto, Chip, Field, Icon, MatchPill, Segmented, Select, VTick, useInterest } from '../components';
+import { cmToFeet, formatDate } from '../format';
 
-const AGES = Array.from({ length: 43 }, (_, i) => 18 + i);
+const AGES = Array.from({ length: 53 }, (_, i) => 18 + i);
+const QUICK_TAGS = ['Non-smoker', 'Fitness & outdoors', 'Pet friendly', 'Vegetarian'];
+const SAMPLE_TIP = 'Placeholder added to show how the site looks. Not a real customer.';
+const EMPTY = { featured: [], cities: [], stories: [], plans: [], testimonials: [], images: { hero: [], journey: null, insta: [] } };
 
-/* ---------- home page decor: all original SVG/CSS, no photos ---------- */
+/* ---------- small helpers ---------- */
 
-const TORAN = [4, 6, 3, 5, 4, 6, 3, 5, 4, 6, 3, 5, 4, 6, 3, 5, 4, 6, 3, 5, 4, 6];
-
-function HangingToran() {
-  return (
-    <div className="toran-hang" aria-hidden="true">
-      {TORAN.map((n, i) => (
-        <span className="toran-string" key={i} style={{ animationDelay: `${-(i % 7) * 0.8}s` }}>
-          {Array.from({ length: n }, (_, j) => <i key={j} className={j % 2 ? 'alt' : ''} />)}
-          <b />
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function Petals({ count = 16 }) {
-  return (
-    <div className="petals" aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
-        <span key={i} className={['', 'p2', 'p3'][i % 3]}
-          style={{
-            left: `${(i * 6.3 + 2) % 100}%`, animationDuration: `${10 + (i % 5) * 2.4}s`, animationDelay: `${-(i * 1.9)}s`,
-            '--s': 0.7 + (i % 4) * 0.18, '--dx': `${(i % 2 ? -1 : 1) * (30 + (i % 3) * 25)}px`,
-          }} />
-      ))}
-    </div>
-  );
-}
-
-function Rangoli() {
-  const ring = (n, r, rx, ry, fill, opacity) => Array.from({ length: n }, (_, i) => (
-    <ellipse key={`${r}-${i}`} cx="0" cy={-r} rx={rx} ry={ry} fill={fill} opacity={opacity} transform={`rotate(${(360 / n) * i})`} />
-  ));
-  return (
-    <svg className="rangoli" viewBox="-200 -200 400 400" aria-hidden="true">
-      <circle r="196" fill="none" stroke="#F2A900" strokeWidth="2.5" strokeDasharray="1 11" strokeLinecap="round" />
-      {ring(24, 168, 9, 22, '#F2A900', 0.9)}
-      {ring(16, 126, 14, 30, '#FFFFFF', 0.4)}
-      {ring(12, 82, 16, 34, '#F2A900', 0.75)}
-      {ring(8, 40, 14, 26, '#FFFFFF', 0.55)}
-      <circle r="14" fill="#F2A900" />
-    </svg>
-  );
-}
-
-// Real photos uploaded from Admin > Settings. Cross-fades with a slow zoom; dots let the visitor switch.
-function HeroSlides({ ids }) {
-  const [current, setCurrent] = useState(0);
+// Blocks marked data-reveal fade and slide in the first time they scroll into view.
+function useReveal(dep) {
+  const ref = useRef(null);
   useEffect(() => {
-    if (ids.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const t = setInterval(() => setCurrent((x) => (x + 1) % ids.length), 6000);
-    return () => clearInterval(t);
-  }, [ids.length]);
-  const shown = current % ids.length;
-  return (
-    <>
-      <div className="hero-slides" aria-hidden="true">
-        {ids.map((id, n) => <img key={id} src={siteImageUrl(id)} alt="" className={n === shown ? 'on' : ''} />)}
-        <div className="hero-shade" />
-      </div>
-      {ids.length > 1 && (
-        <div className="hero-dots">
-          {ids.map((id, n) => (
-            <button type="button" key={id} className={n === shown ? 'on' : ''} aria-label={`Show photo ${n + 1} of ${ids.length}`}
-              aria-pressed={n === shown} onClick={() => setCurrent(n)} />
-          ))}
-        </div>
-      )}
-    </>
-  );
+    const root = ref.current;
+    if (!root || !('IntersectionObserver' in window)) return undefined;
+    root.classList.add('reveal-on');
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+    }, { threshold: 0.1, rootMargin: '0px 0px -30px 0px' });
+    root.querySelectorAll('[data-reveal]:not(.in)').forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [dep]);
+  return ref;
 }
 
-function Diya() {
-  return (
-    <svg className="diya" viewBox="0 0 60 56" aria-hidden="true">
-      <g className="flame">
-        <path d="M30 31C21 23 28 14 30 5c2 9 9 18 0 26z" fill="#F2A900" />
-        <path d="M30 30c-4-4-1-9 0-13 1 4 4 9 0 13z" fill="#FFF4D6" />
-      </g>
-      <path d="M7 32c2 19 44 19 46 0z" fill="#C2571A" />
-      <ellipse cx="30" cy="32" rx="23" ry="5" fill="#E8730C" />
-    </svg>
-  );
-}
-
-function garland(cx, top, width, drop) {
-  const x0 = cx - width / 2;
-  const x1 = cx + width / 2;
-  const yb = top + drop * 1.33;
-  const point = (t) => {
-    const u = 1 - t;
-    return [u * u * u * x0 + 3 * u * u * t * x0 + 3 * u * t * t * x1 + t * t * t * x1, u * u * u * top + 3 * u * u * t * yb + 3 * u * t * t * yb + t * t * t * top];
-  };
-  return (
-    <g>
-      <path d={`M${x0} ${top}C${x0} ${yb} ${x1} ${yb} ${x1} ${top}`} fill="none" stroke="#F2A900" strokeWidth="6.5" strokeLinecap="round" />
-      {Array.from({ length: 9 }, (_, i) => {
-        const [x, y] = point((i + 0.5) / 9);
-        return <circle key={i} cx={x} cy={y} r="1.9" fill={i % 2 ? '#FFFFFF' : '#E8730C'} />;
-      })}
-    </g>
-  );
-}
-
-function hangString(x, n, key) {
-  return (
-    <g className="sway-svg" key={key} style={{ animationDelay: `${-key * 0.9}s` }}>
-      <line x1={x} y1="104" x2={x} y2={104 + n * 11} stroke="#A86F00" strokeWidth="1" />
-      {Array.from({ length: n }, (_, j) => <circle key={j} cx={x} cy={112 + j * 11} r="5" fill={j % 2 ? '#E8730C' : '#F2A900'} />)}
-    </g>
-  );
-}
-
-// Bride and groom under a mandap, with swaying flower strings, a flickering havan flame and rising hearts.
-function MandapScene() {
-  const scallops = Array.from({ length: 22 }, (_, i) => 52 + i * 16);
-  const sparkles = [[26, 150], [414, 164], [18, 62], [424, 72], [112, 24], [330, 22], [220, 136]];
-  return (
-    <svg className="mandap" viewBox="0 0 440 380" role="img" aria-label="Illustration of a bride and groom under a wedding mandap">
-      <ellipse cx="220" cy="346" rx="204" ry="22" fill="#F6DCE5" />
-      {sparkles.map(([x, y], i) => <circle key={i} className="twinkle" cx={x} cy={y} r="3" fill="#F2A900" style={{ animationDelay: `${-i * 0.45}s` }} />)}
-
-      {/* mandap */}
-      <rect x="52" y="100" width="18" height="242" rx="6" fill="#F2A900" />
-      <rect x="370" y="100" width="18" height="242" rx="6" fill="#F2A900" />
-      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-        <g key={i}><circle cx="61" cy={128 + i * 32} r="5" fill="#E8730C" /><circle cx="379" cy={128 + i * 32} r="5" fill="#E8730C" /></g>
-      ))}
-      <rect x="42" y="336" width="38" height="14" rx="4" fill="#A86F00" />
-      <rect x="360" y="336" width="38" height="14" rx="4" fill="#A86F00" />
-      <path d="M36 100C90 26 350 26 404 100z" fill="#B0134F" />
-      <path d="M74 94C118 48 322 48 366 94" fill="none" stroke="#FFFFFF" strokeOpacity=".28" strokeWidth="3" strokeLinecap="round" />
-      {scallops.map((x, i) => <circle key={x} cx={x} cy="101" r="8" fill={i % 2 ? '#E8730C' : '#F2A900'} />)}
-      <circle cx="220" cy="40" r="11" fill="#F2A900" /><rect x="216" y="22" width="8" height="10" rx="2" fill="#F2A900" /><circle cx="220" cy="19" r="4.5" fill="#E8730C" />
-      {[[96, 6], [124, 4], [220, 3], [316, 4], [344, 6]].map(([x, n], i) => hangString(x, n, i))}
-
-      {/* bride */}
-      <path d="M139 194c-5-42 57-42 52 0l12 110h-76z" fill="#D4447C" />
-      <path d="M118 346q6-90 47-96 41 6 47 96z" fill="#B0134F" />
-      <path d="M124 320q41 12 82 0" fill="none" stroke="#F2A900" strokeWidth="3" />
-      <path d="M121 334q44 13 88 0" fill="none" stroke="#F2A900" strokeWidth="3" />
-      <rect x="147" y="204" width="36" height="54" rx="13" fill="#7E0C39" />
-      <circle cx="165" cy="186" r="20" fill="#E8B796" />
-      <path d="M144 184c0-30 42-30 42 0-8-12-34-12-42 0z" fill="#D4447C" />
-      <circle cx="165" cy="170" r="3" fill="#F2A900" /><circle cx="165" cy="180" r="1.8" fill="#B0134F" />
-      {garland(165, 208, 34, 44)}
-
-      {/* groom */}
-      <path d="M250 346l5-130q20-16 40 0l5 130z" fill="#FBE6B0" />
-      <path d="M257 214l10-4 30 92-10 4z" fill="#B0134F" />
-      <circle cx="275" cy="186" r="20" fill="#E8B796" />
-      <path d="M253 184c-4-34 48-34 44 0-12-11-32-11-44 0z" fill="#F2A900" />
-      <path d="M296 178q11 16 5 36" fill="none" stroke="#F2A900" strokeWidth="6" strokeLinecap="round" />
-      <circle cx="275" cy="160" r="4" fill="#B0134F" />
-      {garland(275, 208, 36, 46)}
-
-      {/* havan */}
-      <g className="flame"><path d="M220 320c-13-15-2-23 0-40 3 17 13 25 0 40z" fill="#F2A900" /><path d="M220 319c-6-8-1-13 0-21 1 8 6 13 0 21z" fill="#E8730C" /></g>
-      <rect x="200" y="318" width="40" height="18" rx="4" fill="#8A4B14" />
-      {[[208, 0], [222, 1.5], [234, 3]].map(([x, d]) => (
-        <path key={x} className="float-heart" style={{ animationDelay: `${d}s` }} transform={`translate(${x} 246)`}
-          d="M0-3c-5-8-15 0 0 11 15-11 5-19 0-11z" fill="#B0134F" />
-      ))}
-    </svg>
-  );
-}
-
-/* ---------- moving ceremony band, scroll helpers ---------- */
-
-const CEREMONIES = ['रोका', 'सगाई', 'हल्दी', 'मेहंदी', 'संगीत', 'बारात', 'वरमाला', 'फेरे', 'विदाई'];
-
-// The wedding ceremonies in order, drifting past under the banner. Decorative, so hidden from screen readers.
-function CeremonyTicker() {
-  const row = (key) => (
-    <div className="ticker-row" key={key}>
-      {[...CEREMONIES, ...CEREMONIES].map((c, i) => <span key={i}>{c}<i /></span>)}
-    </div>
-  );
-  return <div className="ticker" aria-hidden="true"><div className="ticker-track">{row('a')}{row('b')}</div></div>;
-}
-
-// A thin progress line under the header and a back-to-top button once the visitor has scrolled a while.
+// A thin reading-progress line under the header and a back-to-top button once the visitor has scrolled a while.
 function ScrollExtras({ lifted }) {
   const bar = useRef(null);
   const [show, setShow] = useState(false);
@@ -217,86 +55,215 @@ function ScrollExtras({ lifted }) {
   );
 }
 
-/* ---------- success stories, testimonials ---------- */
+/* ---------- hero ---------- */
 
-const SAMPLE_TIP = 'Placeholder added to show how the site looks. Not a real customer.';
-
-function StoryCard({ s, side }) {
+// Quick finder: pick who, where and what matters, see how many profiles fit, then open them in Discover.
+function QuickFinder({ cities, user }) {
+  const navigate = useNavigate();
+  const [f, setF] = useState({ gender: user?.gender === 'female' ? 'male' : 'female', city: '', age_min: '', age_max: '', lifestyle: ['Non-smoker'] });
+  const [count, setCount] = useState(null);
+  const query = useMemo(() => toQuery({ gender: f.gender, city: f.city, age_min: f.age_min, age_max: f.age_max, lifestyle: f.lifestyle }), [f]);
+  useEffect(() => {
+    let alive = true;
+    const t = setTimeout(() => {
+      api(`/search?${query}&verified_only=true&page_size=1`).then((r) => { if (alive) setCount(r.total); }).catch(() => { if (alive) setCount(null); });
+    }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [query]);
+  const toggle = (tag) => setF((x) => ({ ...x, lifestyle: x.lifestyle.includes(tag) ? x.lifestyle.filter((t) => t !== tag) : [...x.lifestyle, tag] }));
   return (
-    <div className="story-slot" data-reveal={side}>
-    <article className="story-card">
-      <div className="story-photo">
-        {s.photo
-          ? <img src={siteImageUrl(s.photo)} alt={s.is_sample ? 'Sample wedding photo' : `${s.bride_name} and ${s.groom_name}`} loading="lazy" />
-          : <div className="story-nophoto" aria-hidden="true"><Icon name="heart" size={46} /></div>}
-        {s.is_sample && <span className="badge badge-sample story-tag" title={SAMPLE_TIP}>Sample</span>}
+    <form className="finder" onSubmit={(e) => { e.preventDefault(); navigate(`/search?${query}`); }}>
+      <div className="finder-head">
+        <h2>Quick match finder</h2>
+        <Segmented label="Looking for" value={f.gender} onChange={(v) => setF({ ...f, gender: v })}
+          options={[{ value: 'female', label: 'Bride' }, { value: 'male', label: 'Groom' }]} />
       </div>
-      <div className="toran" aria-hidden="true" />
-      <div className="story-body">
-        <h3>{s.bride_name} and {s.groom_name}</h3>
-        <div className="muted small">{[s.city, s.wedding_date ? `Married ${formatDate(s.wedding_date)}` : null].filter(Boolean).join(', ')}</div>
-        <p>{s.story.length > 240 ? `${s.story.slice(0, 240)}…` : s.story}</p>
+      <div className="finder-row">
+        <Field label="City">
+          <Select value={f.city} onChange={(v) => setF({ ...f, city: v })} options={cities} placeholder="All cities" />
+        </Field>
+        <Field label="Age">
+          <div className="pair">
+            <Select value={f.age_min} onChange={(v) => setF({ ...f, age_min: v })} options={AGES} placeholder="From" aria-label="Age from" />
+            <span className="muted">to</span>
+            <Select value={f.age_max} onChange={(v) => setF({ ...f, age_max: v })} options={AGES} placeholder="To" aria-label="Age to" />
+          </div>
+        </Field>
       </div>
-    </article>
+      <div>
+        <span className="field-label" style={{ display: 'block', marginBottom: 10 }}>Pick your non-negotiables</span>
+        <div className="vchips">{QUICK_TAGS.map((t) => <Chip key={t} on={f.lifestyle.includes(t)} onClick={() => toggle(t)}>{t}</Chip>)}</div>
+      </div>
+      <div className="finder-foot">
+        <button type="submit" className="btn btn-primary"><Icon name="heart" /> See matching profiles</button>
+        <span className="finder-count" aria-live="polite">
+          {count === null ? '' : count === 0 ? 'No verified profiles for this mix yet' : `${count} verified ${count === 1 ? 'profile' : 'profiles'}${f.city ? ` in ${f.city}` : ''}`}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+function HeroPhoto({ ids }) {
+  const [current, setCurrent] = useState(0);
+  useEffect(() => {
+    if (ids.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const t = setInterval(() => setCurrent((x) => (x + 1) % ids.length), 6000);
+    return () => clearInterval(t);
+  }, [ids.length]);
+  const shown = ids.length ? current % ids.length : 0;
+  return (
+    <div className="hero2-card" data-reveal="right">
+      <div className="hero2-photo">
+        {ids.map((id, n) => <img key={id} src={siteImageUrl(id)} alt="" className={n === shown ? 'on' : ''} />)}
+        {ids.length > 1 && (
+          <div className="hero2-dots">
+            {ids.map((id, n) => (
+              <button type="button" key={id} className={n === shown ? 'on' : ''} aria-label={`Show photo ${n + 1} of ${ids.length}`}
+                aria-pressed={n === shown} onClick={() => setCurrent(n)} />
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="hero2-cap">
+        <span className="cap-icon" aria-hidden="true"><Icon name="okc" size={24} /></span>
+        <span className="grow"><strong>Lifestyle first, family always</strong>Match on how you live, then bring both families in.</span>
+        <span className="mpill">Free to join</span>
+      </div>
     </div>
   );
 }
 
-// One testimonial at a time. Changes by itself every few seconds; stops while the visitor points at it or tabs into it.
-function Testimonials({ items }) {
+/* ---------- featured matches ---------- */
+
+function FeaturedMatches({ featured, user }) {
+  const navigate = useNavigate();
+  const sendInterest = useInterest();
+  const { toast } = useApp();
+  const [tag, setTag] = useState('');
+  const [who, setWho] = useState('');
   const [at, setAt] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const n = items.length;
-  useEffect(() => {
-    if (n < 2 || paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const t = setInterval(() => setAt((x) => (x + 1) % n), 6500);
-    return () => clearInterval(t);
-  }, [n, paused]);
-  const shown = at % n;
-  const go = (d) => setAt((x) => (x + d + n) % n);
+  const [sent, setSent] = useState(new Set());
+  const [saved, setSaved] = useState(new Set());
+
+  // the lifestyle labels that the featured profiles actually carry, most common first
+  const tags = useMemo(() => {
+    const n = {};
+    featured.forEach((p) => (p.lifestyle || []).forEach((t) => { n[t] = (n[t] || 0) + 1; }));
+    return Object.keys(n).sort((a, b) => n[b] - n[a]).slice(0, 5);
+  }, [featured]);
+  const list = useMemo(() => featured.filter((p) => (!tag || (p.lifestyle || []).includes(tag))
+    && (!who || (who === 'self' ? p.profile_for === 'Self' : p.profile_for !== 'Self'))), [featured, tag, who]);
+  useEffect(() => { setAt(0); }, [tag, who]);
+  const p = list.length ? list[at % list.length] : null;
+  const step = (d) => setAt((x) => (x + d + list.length) % list.length);
+
+  const shortlist = async () => {
+    if (!user) { navigate('/login'); return; }
+    try {
+      const has = saved.has(p.id);
+      await api(`/shortlist/${p.id}`, { method: has ? 'DELETE' : 'POST' });
+      const next = new Set(saved);
+      if (has) next.delete(p.id); else next.add(p.id);
+      setSaved(next);
+      toast(has ? 'Removed from shortlist' : 'Added to shortlist');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  const member = !user || user.role === 'user';
+
   return (
-    <section className="section voices" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
-      <Rangoli />
-      <div className="wrap voices-grid">
+    <section className="section section-blush">
+      <div className="wrap live-grid">
         <div data-reveal="left">
-          <h2 className="section-title">What families say</h2>
-          <p className="section-sub">
-            {items.some((t) => t.is_sample)
-              ? 'Words from parents, brides and grooms. Entries marked Sample are placeholders and are replaced with real feedback before launch.'
-              : 'Words from parents, brides and grooms who used the site.'}
-          </p>
-          {n > 1 && (
-            <div className="voice-nav">
-              <button type="button" aria-label="Previous testimonial" onClick={() => go(-1)}><Icon name="left" /></button>
-              <span>{shown + 1} of {n}</span>
-              <button type="button" aria-label="Next testimonial" onClick={() => go(1)}><Icon name="right" /></button>
+          <h2 className="section-title">Discover matches by how you actually live</h2>
+          <p className="section-sub">Toggle what matters to your day-to-day life and preview verified profiles.</p>
+          <div className="vibe-card">
+            <h3>Lifestyle and vibe</h3>
+            <div className="vchips">
+              <Chip on={!tag} onClick={() => setTag('')}>All curated</Chip>
+              {tags.map((t) => <Chip key={t} on={tag === t} onClick={() => setTag(tag === t ? '' : t)}>{t}</Chip>)}
+            </div>
+            <div className="vibe-row">
+              <div><strong>Who manages the profile</strong><span className="muted small">Self-managed first, family when you are ready</span></div>
+              <Segmented label="Profile managed by" value={who} onChange={setWho}
+                options={[{ value: '', label: 'Anyone' }, { value: 'self', label: 'Self' }, { value: 'family', label: 'Family' }]} />
+            </div>
+          </div>
+          <div className="live-nav">
+            <span aria-live="polite">{list.length ? `Showing ${(at % list.length) + 1} of ${list.length} featured ${list.length === 1 ? 'match' : 'matches'}` : 'No featured profile fits this mix'}</span>
+            <span className="row">
+              <button type="button" className="round-btn" aria-label="Previous profile" disabled={list.length < 2} onClick={() => step(-1)}><Icon name="arrowl" /></button>
+              <button type="button" className="round-btn" aria-label="Next profile" disabled={list.length < 2} onClick={() => step(1)}><Icon name="arrowr" /></button>
+            </span>
+          </div>
+        </div>
+
+        <div data-reveal="right">
+          {!p && (
+            <div className="vibe-card" style={{ alignItems: 'flex-start' }}>
+              <h3>Nothing here for this mix</h3>
+              <span className="muted">Switch a chip off, or open Discover to search every profile.</span>
+              <Link to="/search" className="btn btn-primary">Open Discover</Link>
             </div>
           )}
-        </div>
-        <div className="voice-stage" data-reveal="right">
-          {items.map((t, i) => (
-            <figure key={t.id} className={`voice${i === shown ? ' on' : ''}`} aria-hidden={i !== shown}>
-              <span className="voice-mark" aria-hidden="true">“</span>
-              <blockquote>{t.text}</blockquote>
-              <figcaption>
-                <span className="voice-avatar" aria-hidden="true">{t.name.trim().charAt(0).toUpperCase()}</span>
-                <span className="voice-who"><strong>{t.name}</strong>{t.place && <span className="muted small">{t.place}</span>}</span>
-                {t.is_sample && <span className="badge badge-sample" title={SAMPLE_TIP}>Sample</span>}
-              </figcaption>
-            </figure>
-          ))}
-          {n > 1 && (
-            <div className="voice-dots">
-              {items.map((t, i) => (
-                <button type="button" key={t.id} className={i === shown ? 'on' : ''} aria-label={`Show testimonial ${i + 1} of ${n}`}
-                  aria-pressed={i === shown} onClick={() => setAt(i)} />
-              ))}
-            </div>
+          {p && (
+            <article className="feature-card" key={p.id}>
+              <Link to={`/profile/${p.id}`} className={`feature-photo${p.gender === 'male' ? ' m' : ''}`} aria-label={`Open profile of ${p.name}`}><CardPhoto p={p} /></Link>
+              <div className="feature-body">
+                <div className="feature-top">
+                  <div style={{ minWidth: 0 }}>
+                    <Link to={`/profile/${p.id}`} className="fname">{p.name}{p.age ? `, ${p.age}` : ''}</Link>{p.verified && <VTick />}
+                    <div className="fline">{[p.profession, p.city, cmToFeet(p.height_cm)].filter(Boolean).join(' • ')}</div>
+                  </div>
+                  <MatchPill value={p.match_percent} />
+                </div>
+                {p.prompt && <div className="prompt-box"><span className="prompt-label">My ideal Sunday</span>{p.prompt}</div>}
+                <div className="tags">{(p.lifestyle || []).slice(0, 4).map((t) => <span className="tag" key={t}>{t}</span>)}</div>
+                <div className="feature-actions">
+                  <button type="button" className="round-btn" aria-label="Skip to the next profile" disabled={list.length < 2} onClick={() => step(1)}><Icon name="x" /></button>
+                  {member && (
+                    <button type="button" className={`round-btn${saved.has(p.id) ? ' on' : ''}`} aria-pressed={saved.has(p.id)}
+                      aria-label={saved.has(p.id) ? 'Remove from shortlist' : 'Add to shortlist'} onClick={shortlist}><Icon name="bookmark" /></button>
+                  )}
+                  {member
+                    ? <button type="button" className="btn btn-primary" disabled={sent.has(p.id)} onClick={() => sendInterest(p.id, () => setSent(new Set([...sent, p.id])))}>
+                      <Icon name="heart" /> {sent.has(p.id) ? 'Interest sent' : 'Send interest'}</button>
+                    : <Link to={`/profile/${p.id}`} className="btn btn-primary">View profile</Link>}
+                </div>
+              </div>
+            </article>
           )}
         </div>
       </div>
     </section>
+  );
+}
+
+/* ---------- trust, stories, testimonials ---------- */
+
+const TRUST = [
+  ['shield', 'Checked before going live', 'Our team reviews every new profile before others can see it, and verified profiles carry a green tick. You can report or block anyone.'],
+  ['lock', 'Your privacy, your rules', 'Keep your mobile number hidden and choose who can see your photos. Contact details open only the way you allow.'],
+  ['users', 'Invite family when ready', 'Connect directly first, then send a profile link to your parents when it feels right.'],
+];
+
+function StoryCard({ s, side }) {
+  return (
+    <div className="story-slot" data-reveal={side}>
+      <article className="story-card">
+        <div className="story-photo">
+          {s.photo
+            ? <img src={siteImageUrl(s.photo)} alt={s.is_sample ? 'Sample wedding photo' : `${s.bride_name} and ${s.groom_name}`} loading="lazy" />
+            : <div className="story-nophoto" aria-hidden="true"><Icon name="heart" size={46} /></div>}
+          {s.is_sample && <span className="badge badge-sample on-photo" title={SAMPLE_TIP}>Sample</span>}
+        </div>
+        <div className="story-body">
+          <h3>{s.bride_name} &amp; {s.groom_name}</h3>
+          <div className="muted">{[s.city, s.wedding_date ? `Married ${formatDate(s.wedding_date)}` : null].filter(Boolean).join(' • ')}</div>
+          <p>"{s.story.length > 220 ? `${s.story.slice(0, 220)}…` : s.story}"</p>
+        </div>
+      </article>
+    </div>
   );
 }
 
@@ -342,8 +309,8 @@ function QuickRegister({ masters }) {
   };
   return (
     <form className="quick-reg" onSubmit={submit} noValidate>
-      <h3>Register free</h3>
-      <p className="quick-sub">Start here and finish in about three minutes.</p>
+      <h3>Start your free profile</h3>
+      <p className="quick-sub">Begin here and finish in about three minutes.</p>
       {error && <div className="form-error" role="alert">{error}</div>}
       <Field label="This profile is for">
         <Select value={f.profile_for} onChange={pickFor} options={masters?.profile_for || ['Self']} />
@@ -356,7 +323,7 @@ function QuickRegister({ masters }) {
       <Field label="Mobile number">
         <input type="tel" value={f.mobile} maxLength={14} inputMode="numeric" autoComplete="tel" onChange={(e) => setF((x) => ({ ...x, mobile: e.target.value }))} />
       </Field>
-      <button type="submit" className="btn btn-accent btn-block">Continue registration <Icon name="right" size={18} /></button>
+      <button type="submit" className="btn btn-primary btn-block">Continue registration <Icon name="arrowr" size={18} /></button>
       <span className="quick-note"><Icon name="lock" size={14} /> Your number stays hidden until you choose to share it.</span>
     </form>
   );
@@ -366,14 +333,10 @@ function JoinSection({ site, plans, masters, user }) {
   const rows = benefitRows(site, plans);
   const m = user?.membership;
   return (
-    <section className="section join" id="membership">
-      <Petals />
+    <section className="section" id="membership">
       <div className="wrap join-grid">
         <div data-reveal="left">
-          <div className="join-head">
-            <span className="diyas"><Diya /><Diya /></span>
-            <h2 className="section-title">Free and paid membership</h2>
-          </div>
+          <h2 className="section-title">Free and paid membership</h2>
           <p className="section-sub">
             {site.launch_free_mode
               ? 'Launch offer: every feature is free for all members right now. Paid plans start when the offer ends.'
@@ -393,7 +356,7 @@ function JoinSection({ site, plans, masters, user }) {
               </div>
             ))}
           </div>
-          <Link to="/plans" className="btn btn-onbrand" style={{ marginTop: 18 }}>See plans and prices</Link>
+          <Link to="/plans" className="btn btn-ghost" style={{ marginTop: 22 }}>See plans and prices</Link>
         </div>
         <div data-reveal="right" className="join-side">
           {!user && <QuickRegister masters={masters} />}
@@ -405,7 +368,7 @@ function JoinSection({ site, plans, masters, user }) {
                   : m?.paid ? 'Unlimited profiles, contact details and chat are open for you.'
                     : 'Upgrade to open unlimited profiles, see contact details and chat.'}
               </p>
-              <Link to={user.role === 'admin' ? '/admin/plans' : '/plans'} className="btn btn-accent btn-block">
+              <Link to={user.role === 'admin' ? '/admin/plans' : '/plans'} className="btn btn-primary btn-block">
                 {user.role === 'admin' ? 'Manage plans' : m?.paid ? 'View membership plans' : 'See plans and prices'}
               </Link>
               {user.role !== 'admin' && <Link to="/my/matches" className="btn btn-ghost btn-block">See my matches</Link>}
@@ -427,7 +390,7 @@ function InstaSection({ ids, url }) {
       <div className="wrap">
         <div className="row-between" data-reveal>
           <div>
-            <h2 className="section-title insta-title"><span className="insta-mark" aria-hidden="true"><Icon name="camera" size={22} /></span> Wedding moments on Instagram</h2>
+            <h2 className="section-title"><span className="insta-mark" aria-hidden="true"><Icon name="camera" size={22} /></span> Wedding moments on Instagram</h2>
             <p className="section-sub" style={{ marginBottom: 0 }}>Photos and wedding moments from our Instagram page.</p>
           </div>
           {url && <a className="btn btn-primary" {...link}><Icon name="camera" size={18} /> Follow us on Instagram</a>}
@@ -446,225 +409,107 @@ function InstaSection({ ids, url }) {
   );
 }
 
-const FEATURES = [
-  {
-    title: 'Checked profiles', text: 'Our team reviews every profile before it goes live.',
-    art: <><path d="M28 6l18 7v14c0 11-8 19-18 23-10-4-18-12-18-23V13z" /><path className="a-draw" d="M19 28l6 6 12-13" /></>,
-  },
-  {
-    title: 'Filters that matter', text: 'Community, city, education, income, manglik and more.',
-    art: <><path d="M8 14h26M8 24h20M8 34h26" opacity=".45" /><g className="a-scan"><circle cx="34" cy="27" r="10" /><path d="M41 34l8 8" /></g></>,
-  },
-  {
-    title: 'Your privacy, your rules', text: 'Choose who sees your photos and your phone number.',
-    art: <><path className="a-bob" d="M19 25v-7a9 9 0 0 1 18 0v7" /><rect x="13" y="25" width="30" height="23" rx="5" /><circle cx="28" cy="36" r="2.6" fill="currentColor" stroke="none" /></>,
-  },
-  {
-    title: 'Made for families', text: 'Parents, brothers and sisters can create and manage a profile.',
-    art: <><path d="M9 27l19-17 19 17M14 24v22h28V24" /><path className="a-beat" d="M28 42c-8-6-7-14 0-10 7-4 8 4 0 10z" fill="currentColor" stroke="none" /></>,
-  },
-];
-
-// Fades sections in as they scroll into view. Content stays visible if the browser has no IntersectionObserver.
-function useReveal(dep) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const root = ref.current;
-    if (!root || !('IntersectionObserver' in window)) return undefined;
-    root.classList.add('reveal-on');
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
-    }, { threshold: 0.1, rootMargin: '0px 0px -30px 0px' });
-    root.querySelectorAll('[data-reveal]:not(.in)').forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [dep]);
-  return ref;
-}
+/* ---------- the page ---------- */
 
 export default function Home() {
-  const { masters, site, user } = useApp();
-  const navigate = useNavigate();
+  const { user, masters, site } = useApp();
   const [data, setData] = useState(null);
-  const [form, setForm] = useState({ gender: 'female', age_min: 22, age_max: 30, religion: '', mother_tongue: '' });
-  const [tab, setTab] = useState('religion');
+  useEffect(() => { api('/home').then(setData).catch(() => setData(EMPTY)); }, [user?.id]);
   const revealRef = useReveal(`${!!data}-${!!masters}-${!!user}`);
-  const heroPhotos = data?.images?.hero || [];
-  const instaPhotos = data?.images?.insta || [];
-  const stories = data?.stories || [];
-  const voices = data?.testimonials || [];
-
-  useEffect(() => { api('/home').then(setData).catch(() => setData({ featured: [], stories: [], plans: [], testimonials: [], images: { hero: [], journey: null, insta: [] } })); }, [user?.id]);
-  useEffect(() => {
-    if (user?.gender) setForm((f) => ({ ...f, gender: user.gender === 'male' ? 'female' : 'male' }));
-  }, [user?.gender]);
-
-  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
-  const submit = (e) => {
-    e.preventDefault();
-    navigate(`/search?${toQuery({ ...form, religion: form.religion ? [form.religion] : [], mother_tongue: form.mother_tongue ? [form.mother_tongue] : [] })}`);
-  };
-
-  const browse = useMemo(() => {
-    if (!masters) return {};
-    return {
-      religion: masters.religions.filter((r) => r !== 'Other').map((r) => ({ label: `${r} matrimony`, to: `/search?${toQuery({ religion: [r] })}` })),
-      community: masters.castes.Hindu.filter((c) => c !== 'Other').map((c) => ({ label: c, to: `/search?${toQuery({ religion: ['Hindu'], caste: [c] })}` })),
-      tongue: masters.mother_tongues.filter((t) => t !== 'Other').map((t) => ({ label: t, to: `/search?${toQuery({ mother_tongue: [t] })}` })),
-      city: ['Patna', 'Lucknow', 'New Delhi', 'Ranchi', 'Varanasi', 'Kanpur', 'Jaipur', 'Bhopal', 'Indore', 'Gurugram', 'Noida', 'Prayagraj', 'Gaya', 'Muzaffarpur', 'Mumbai', 'Pune', 'Kolkata', 'Chandigarh']
-        .map((c) => ({ label: c, to: `/search?${toQuery({ city: c })}` })),
-    };
-  }, [masters]);
+  const d = data || EMPTY;
+  const faces = d.featured.filter((p) => p.photo).slice(0, 3);
 
   return (
     <div ref={revealRef} className="home">
-      <section className={`hero${heroPhotos.length ? ' has-photo' : ''}`}>
-        {heroPhotos.length > 0 && <HeroSlides ids={heroPhotos} />}
-        <div className="toran" aria-hidden="true" />
-        <HangingToran />
-        <Petals />
-        <div className="wrap hero-grid">
+      <section className="hero2">
+        <div className="wrap hero2-grid">
           <div>
-            <h1>रिश्ता वही, जो पूरे परिवार को भाए</h1>
-            <p className="hero-lede">Find a life partner your family will welcome. Search brides and grooms by religion, community, city, education and more.</p>
-            <ul className="hero-points">
-              <li><Icon name="shield" /> Every profile is checked by our team before it goes live</li>
-              <li><Icon name="lock" /> You decide who sees your photo and phone number</li>
-              <li><Icon name="heart" /> Free to register and start searching</li>
-            </ul>
-            <div className="hero-cta">
-              {user
-                ? <Link to={user.role === 'admin' ? '/admin' : '/my/matches'} className="btn btn-accent">{user.role === 'admin' ? 'Open admin panel' : 'See my matches'}</Link>
-                : <Link to="/register" className="btn btn-accent">Register free</Link>}
-              <a href="#how-it-works" className="btn btn-onbrand">See how it works</a>
+            <span className="tagpill"><Icon name="spark" size={16} /> Built for self-managed profiles &amp; modern Indian youth</span>
+            <h1>Meet someone who matches your vibe — and wins over your family.</h1>
+            <p className="lead">Skip the awkward biodata PDFs. Filter by lifestyle, ambition and values first, then bring both families together when it feels right.</p>
+            <QuickFinder cities={d.cities || []} user={user} />
+            <div className="hero2-proof">
+              {faces.length > 0 && <span className="stack-av" aria-hidden="true">{faces.map((p) => <img key={p.id} src={photoUrl(p.photo)} alt="" />)}</span>}
+              <span><strong>Every profile is checked</strong> by our team before it goes live</span>
             </div>
           </div>
-          <div className="hero-card-wrap">
-            {heroPhotos.length === 0 && <Rangoli />}
-            <form className="search-card" onSubmit={submit}>
-              <h2>Find your match</h2>
-              <Segmented label="I am looking for" value={form.gender} onChange={set('gender')}
-                options={[{ value: 'female', label: 'Bride' }, { value: 'male', label: 'Groom' }]} />
-              <Field label="Age">
-                <div className="pair">
-                  <Select value={form.age_min} onChange={(v) => set('age_min')(Number(v))} options={AGES} aria-label="Age from" />
-                  <span className="muted">to</span>
-                  <Select value={form.age_max} onChange={(v) => set('age_max')(Number(v))} options={AGES} aria-label="Age to" />
-                </div>
-              </Field>
-              <Field label="Religion">
-                <Select value={form.religion} onChange={set('religion')} options={masters?.religions || []} placeholder="Any religion" />
-              </Field>
-              <Field label="Mother tongue">
-                <Select value={form.mother_tongue} onChange={set('mother_tongue')} options={masters?.mother_tongues || []} placeholder="Any language" />
-              </Field>
-              <button type="submit" className="btn btn-primary btn-block"><Icon name="search" /> Search profiles</button>
-              <Link to="/search" className="small" style={{ textAlign: 'center' }}>Use more filters: community, education, income, city</Link>
-            </form>
-          </div>
+          <HeroPhoto ids={d.images.hero || []} />
         </div>
       </section>
 
-      <CeremonyTicker />
+      {d.featured.length > 0 && <FeaturedMatches featured={d.featured} user={user} />}
 
       <section className="section">
         <div className="wrap">
-          <h2 className="section-title" data-reveal>Everything a family needs to search</h2>
-        </div>
-        <div className="wrap feats" style={{ marginTop: 22 }}>
-          {FEATURES.map((f, i) => (
-            <div className="feat" key={f.title} data-reveal style={{ transitionDelay: `${i * 0.1}s` }}>
-              <div className="feat-art">
-                <svg viewBox="0 0 56 56" width="56" height="56" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{f.art}</svg>
+          <h2 className="section-title" data-reveal>Designed for your pace, backed by real trust</h2>
+          <p className="section-sub" data-reveal>Every profile is checked before going live, and you decide when to share photos, phone numbers or involve parents.</p>
+          <div className="trust">
+            {TRUST.map(([icon, title, text], i) => (
+              <div className="trust-card" key={title} data-reveal style={{ transitionDelay: `${i * 0.1}s` }}>
+                <span className="trust-icon" aria-hidden="true"><Icon name={icon} size={24} /></span>
+                <h3>{title}</h3>
+                <p>{text}</p>
               </div>
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </section>
 
-      {data && data.featured.length > 0 && (
-        <section className="section section-wash">
+      {d.stories.length > 0 && (
+        <section className="section" style={{ paddingTop: 0 }}>
           <div className="wrap">
-            <div className="row-between" data-reveal>
-              <h2 className="section-title">Recently active profiles</h2>
-              <Link to="/search" className="btn btn-ghost btn-sm">See all profiles</Link>
+            <div className="row-between" data-reveal style={{ alignItems: 'flex-end' }}>
+              <div>
+                <h2 className="section-title">Real matches, modern beginnings</h2>
+                <p className="section-sub">
+                  {d.stories.some((x) => x.is_sample)
+                    ? 'Couples who met on their own terms and brought both families together. Stories marked Sample are placeholders, replaced with real ones before launch.'
+                    : 'Couples who met on their own terms and brought both families together.'}
+                </p>
+              </div>
+              <Link to="/stories" className="link-btn" style={{ marginBottom: 34 }}>Read all stories</Link>
             </div>
-            {data.featured.some((p) => p.is_sample) && (
-              <p className="section-sub">Profiles marked Sample are placeholders that show how the site looks. They are removed before launch.</p>
-            )}
-            <div className="tiles tiles-home" style={{ marginTop: 18 }}>
-              {data.featured.map((p, i) => (
-                <div key={p.id} data-reveal style={{ transitionDelay: `${(i % 4) * 0.08}s` }}><ProfileTile p={p} /></div>
-              ))}
+            <div className={`story-cards story-cards-${Math.min(d.stories.length, 3)}`}>
+              {d.stories.map((x, i) => <StoryCard key={x.id} s={x} side={d.stories.length === 1 ? '' : i % 2 ? 'right' : 'left'} />)}
             </div>
           </div>
         </section>
       )}
 
-      <section className="section" id="how-it-works">
-        <div className="wrap journey">
-          <div>
-            <h2 className="section-title" data-reveal>How it works</h2>
-            <p className="section-sub" data-reveal>Four steps from registration to both families sitting together.</p>
-            <div className="steps-col" data-reveal>
-              <div className="step"><h3>Create a profile</h3><p>Register yourself, or your son, daughter, brother or sister. Add details, family background and photos.</p></div>
-              <div className="step"><h3>Search and shortlist</h3><p>Filter by religion, community, mother tongue, city, education, profession and income. Save the profiles you like.</p></div>
-              <div className="step"><h3>Send interest and talk</h3><p>Send an interest. When it is accepted, chat on the site or see contact details.</p></div>
-              <div className="step"><h3>Families meet</h3><p>When both sides are comfortable, let the families speak and take it forward.</p></div>
-            </div>
-          </div>
-          {data?.images?.journey
-            ? <div className="journey-photo" data-reveal="right"><img src={siteImageUrl(data.images.journey)} alt="Wedding photo" loading="lazy" /></div>
-            : <div data-reveal><MandapScene /></div>}
-        </div>
-      </section>
-
-      {masters && (
-        <section className="section section-wash">
-          <div className="wrap" data-reveal>
-            <h2 className="section-title">Browse profiles by</h2>
-            <div className="tabs" role="tablist" style={{ marginTop: 14 }}>
-              {[['religion', 'Religion'], ['community', 'Community'], ['tongue', 'Mother tongue'], ['city', 'City']].map(([k, label]) => (
-                <button type="button" key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
-              ))}
-            </div>
-            <div className="browse-links">
-              {(browse[tab] || []).map((b) => <Link key={b.label} to={b.to}>{b.label}</Link>)}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {stories.length > 0 && (
-        <section className="section">
+      {d.testimonials.length > 0 && (
+        <section className="section section-blush">
           <div className="wrap">
-            <div className="row-between" data-reveal>
-              <h2 className="section-title">Success stories</h2>
-              <Link to="/stories" className="btn btn-ghost btn-sm">Read all stories</Link>
-            </div>
+            <h2 className="section-title" data-reveal>What families say</h2>
             <p className="section-sub" data-reveal>
-              {stories.some((x) => x.is_sample)
-                ? 'Couples and families who found each other here. Stories marked Sample are placeholders and are replaced with real ones before launch.'
-                : 'Couples and families who found each other here.'}
+              {d.testimonials.some((t) => t.is_sample)
+                ? 'Words from parents, brides and grooms. Entries marked Sample are placeholders, replaced with real feedback before launch.'
+                : 'Words from parents, brides and grooms who used the site.'}
             </p>
-            <div className={`story-cards story-cards-${Math.min(stories.length, 3)}`}>
-              {stories.map((x, i) => <StoryCard key={x.id} s={x} side={stories.length === 1 ? '' : i % 2 ? 'right' : 'left'} />)}
+            <div className="voices3">
+              {d.testimonials.slice(0, 3).map((t, i) => (
+                <figure className="voice-card" key={t.id} data-reveal style={{ transitionDelay: `${i * 0.1}s` }}>
+                  <span className="voice-quote" aria-hidden="true">“</span>
+                  <blockquote>{t.text}</blockquote>
+                  <figcaption>
+                    <span className="voice-avatar" aria-hidden="true">{t.name.trim().charAt(0).toUpperCase()}</span>
+                    <span className="voice-who"><strong>{t.name}</strong>{t.place && <span className="muted small">{t.place}</span>}</span>
+                    {t.is_sample && <span className="badge badge-sample" title={SAMPLE_TIP}>Sample</span>}
+                  </figcaption>
+                </figure>
+              ))}
             </div>
           </div>
         </section>
       )}
 
-      {voices.length > 0 && <Testimonials items={voices} />}
+      {data && <JoinSection site={site} plans={d.plans} masters={masters} user={user} />}
 
-      {data && <JoinSection site={site} plans={data.plans} masters={masters} user={user} />}
-
-      {instaPhotos.length > 0 && <InstaSection ids={instaPhotos} url={site.instagram_url} />}
+      {(d.images.insta || []).length > 0 && <InstaSection ids={d.images.insta} url={site.instagram_url} />}
 
       {!user && (
         <div className="mobile-cta">
-          <Link to="/search" className="btn btn-ghost">Search profiles</Link>
-          <Link to="/register" className="btn btn-primary">Register free</Link>
+          <Link to="/search" className="btn btn-ghost">Discover</Link>
+          <Link to="/register" className="btn btn-primary">Start free profile</Link>
         </div>
       )}
       <ScrollExtras lifted={!user} />

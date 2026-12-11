@@ -10,15 +10,17 @@ A complete matrimonial website: public site, member panel and admin panel.
 ## What is included
 
 **Public site**
-- Animated home page: hanging marigold toran, falling petals, rotating rangoli, an illustrated mandap scene, sections that open on scroll, a moving band of wedding ceremonies, quick search, recently active profiles (profiles with photos first), browse by religion / community / mother tongue / city, success stories with photos, rotating testimonials, a free vs paid membership table with a short registration form, and an Instagram photo row. Plans and prices are only on the Membership page
-- Real photos on the home page: upload them from Admin > Settings > Home page photos and the top banner becomes a photo slideshow with the search bar along the bottom
-- Advanced search: bride/groom, age, height, religion, community (caste), mother tongue, marital status, state, city, education, profession, income, diet, manglik, with photo, verified only, profile ID. Sorting, pagination, saved searches
+- Home page: headline with a quick match finder (bride/groom, city, age, lifestyle non-negotiables and a live count of verified profiles), a photo slideshow card, "Discover matches by how you actually live" with lifestyle chips and a featured match you can step through, three trust cards, success stories, testimonials, a free vs paid membership table with a short registration form, and an Instagram photo row
+- Home page photos: upload them from Admin > Settings > Home page photos (top slideshow and Instagram row)
+- Discover (search): lifestyle and interest chips (Non-smoker, Vegetarian, Travel, Pet friendly and so on), bride/groom, city, age, verified only, with photo, plus the family, community and career filters: religion, community (caste), mother tongue, marital status, state, height, education, profession, income, diet, manglik, profile ID. Sorting (members also get "Highest match"), pagination, saved searches
+- Profile page: photo, lifestyle labels, "My ideal Sunday" and "What I'm looking for in a partner" prompts, details in tabs (Education & Career, Family & Roots, Partner Preferences, Basics), a compatibility breakdown for logged-in members, and "Share with family"
 - Registration in 4 steps (legal age check: bride 18, groom 21), login with email or mobile
-- Membership plans page, success stories, contact form, help/FAQ, safety tips, privacy policy, terms
+- Membership page with a 3 / 6 / 12 month switch (Free, ShadiVivah Pro, Pro+ Assisted), success stories, contact form, help/FAQ, safety tips, privacy policy, terms
 
 **Member panel** (`/my`)
-- Dashboard, matches scored against partner preferences, interests (send / accept / decline / withdraw), shortlist, who viewed my profile, chat with accepted matches
-- Profile editing (basic, religion, education and work, family, about, partner preferences, contact), photos (up to 6, resized in the browser), privacy for photos and contact details, hide profile, delete profile, block and report
+- Dashboard, matches scored against partner preferences, interests (send / accept / decline / withdraw), shortlist, who viewed my profile
+- Interests & conversations: chats, interests waiting for a reply and the shortlist in one screen, with "You both matched on…" and ready-made icebreakers
+- Profile editing (basic, religion, education and work, family, about and lifestyle with interests and prompts, partner preferences, contact), photos (up to 6, resized in the browser), privacy for photos and contact details, hide profile, delete profile, block and report
 - Free plan limit: a free member can open N full profiles (default 10), then sees the upgrade screen. Contact details and chat need a paid plan
 - Notifications
 
@@ -26,11 +28,11 @@ A complete matrimonial website: public site, member panel and admin panel.
 - Dashboard: members, registrations chart, approvals waiting, paid members, revenue, reports, enquiries
 - Members: search, filter, approve / reject with reason / block, verified badge, show first in search, activate a plan by hand (cash or bank transfer), reset password, add or remove photos for a member, delete, CSV export
 - Approval queue for new profiles
-- Plans: add / edit / switch off; price, duration, contact views, chat, recommended
+- Plans: add / edit / switch off; name, one-line description, price, duration, contact views, chat, recommended. Plans with the same name and different durations show under one card with the 3 / 6 / 12 month switch
 - Payments, reports, enquiries
 - Success stories: add a story with the couple's photo, or publish / unpublish stories sent by members
 - Testimonials: add / delete the quotes that rotate on the home page
-- Settings: free profile views, free interests per day, **launch offer switch** (everything free for all members), approval on/off, site name and support details, Instagram page link, home page photos (banner, How it works, Instagram row), sample content
+- Settings: free profile views, free interests per day, **launch offer switch** (everything free for all members), approval on/off, site name and support details, Instagram page link, home page photos (top slideshow, Instagram row), sample content
 
 ## Try it in two minutes (no MongoDB needed)
 
@@ -116,7 +118,7 @@ The flow: the backend creates an order, the browser opens Razorpay Checkout, and
 
 - [ ] Set `MONGO_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`; keep `PAYMENT_TEST_MODE=0`
 - [ ] Log in as admin and change the password
-- [ ] Admin > Plans: set the real prices (current prices are placeholders)
+- [ ] Admin > Plans: set the real names, prices and features (current ones are placeholders). "Pro+ Assisted" promises a relationship manager and help with introductions: keep it only if the team will provide that service
 - [ ] Admin > Settings: support phone and email, free profile views, launch offer on or off
 - [ ] Admin > Settings: upload the home page photos (the client's own, or licensed stock photos)
 - [ ] Admin > Settings: delete sample content (sample profiles, the two sample success stories and the three sample testimonials), then add real stories and testimonials
@@ -184,7 +186,9 @@ backend/
   tests/smoke_test.py
 frontend/
   src/
-    api.js, app.jsx, components.jsx, format.js, styles.css
+    api.js, app.jsx, components.jsx, format.js
+    styles.css       base, forms, tables, dashboard and admin shell
+    theme.css        the visual design: colours, type, home, Discover, profile, pricing, inbox
     pages/           Home, Search, ProfileView, Auth, Plans, Dashboard, Admin, Static
 Dockerfile
 ```

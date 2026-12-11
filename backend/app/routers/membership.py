@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api", tags=["membership"])
 
 def plan_out(p):
     return {
-        "code": p["code"], "name": p["name"], "price": int(p.get("price") or 0),
+        "code": p["code"], "name": p["name"], "tagline": p.get("tagline") or "", "price": int(p.get("price") or 0),
         "duration_days": int(p.get("duration_days") or 0), "contact_views": int(p.get("contact_views") or 0),
         "can_message": bool(p.get("can_message")), "featured_listing": bool(p.get("featured_listing")),
         "recommended": bool(p.get("recommended")), "active": bool(p.get("active", True)),

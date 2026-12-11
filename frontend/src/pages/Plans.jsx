@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../app';
 import { Icon, Loading, Modal } from '../components';
-import { daysLeft, durationLabel, formatDate, inr } from '../format';
+import { daysLeft, formatDate, inr } from '../format';
 
-function PlanCard({ plan, current, onChoose, site, busy }) {
+// "3 Months", "12 Months": plan lengths are stored in days.
+const months = (days) => Math.max(1, Math.round(days / 30.4));
+
+function PlanCard({ plan, current, onChoose, site, busy, soft, user }) {
   const free = plan.code === 'free';
   const features = plan.features.map((f) => {
     if (!free) return f;
@@ -13,29 +16,29 @@ function PlanCard({ plan, current, onChoose, site, busy }) {
       return site.launch_free_mode ? 'Open unlimited profiles during the launch offer' : `Open ${site.free_profile_views} full profiles`;
     }
     if (/interests every day/i.test(f)) {
-      return site.free_daily_interests > 0 && !site.launch_free_mode ? `Send up to ${site.free_daily_interests} interests a day` : 'Send unlimited interests';
+      return site.free_daily_interests > 0 && !site.launch_free_mode ? `Send up to ${site.free_daily_interests} interests per day` : 'Send unlimited interests';
     }
     return f;
   });
   return (
-    <div className={`plan${plan.recommended ? ' plan-rec' : ''}`}>
-      {plan.recommended && <span className="plan-flag">Recommended</span>}
+    <div className={`plan${plan.recommended ? ' plan-rec' : ''}${soft ? ' plan-soft' : ''}`}>
+      {plan.recommended && <span className="plan-flag">Most Popular</span>}
       <h3>{plan.name}</h3>
-      <div className="plan-price">
+      <p className="plan-tag">{plan.tagline}</p>
+      <div className="plan-price" key={plan.code}>
         {inr(free ? 0 : plan.price)}
-        {!free && <small> for {durationLabel(plan.duration_days)}</small>}
+        <small>{free ? 'forever' : `/ ${months(plan.duration_days)} months`}</small>
       </div>
       <ul className="ticks">
-        {features.map((f) => <li key={f}><Icon name="check" size={16} /><span>{f}</span></li>)}
+        {features.map((f) => <li key={f}><Icon name="okc" size={19} /><span>{f}</span></li>)}
       </ul>
-      {current
-        ? <span className="pill pill-good">Your current plan</span>
-        : onChoose && (
-          <button type="button" className={`btn ${plan.recommended ? 'btn-primary' : 'btn-ghost'} btn-block`} disabled={busy}
-            onClick={() => onChoose(plan)}>
-            {free ? 'Register free' : `Choose ${plan.name}`}
-          </button>
-        )}
+      {current && <span className="pill pill-good">Your current plan</span>}
+      {!current && onChoose && (
+        <button type="button" className={`btn ${plan.recommended ? 'btn-primary' : 'btn-ghost'} btn-block`} disabled={busy}
+          onClick={() => onChoose(plan)}>
+          {free ? (user ? 'Continue with Free' : 'Start free profile') : `Choose ${plan.name}`}
+        </button>
+      )}
     </div>
   );
 }
@@ -80,7 +83,7 @@ export default function Plans() {
         await loadRazorpay();
         const rz = new window.Razorpay({
           key: r.key_id, amount: r.amount, currency: r.currency, name: r.name, description: r.description, order_id: r.order_id,
-          prefill: r.prefill, theme: { color: '#B0134F' },
+          prefill: r.prefill, theme: { color: '#7A0A3C' },
           handler: async (resp) => {
             try {
               done(await api('/membership/verify', { method: 'POST', body: { payment_id: r.payment_id, ...resp } }));
@@ -102,14 +105,42 @@ export default function Plans() {
 
   const m = user?.membership;
 
+  // Paid plans are sold for several lengths. One length is shown at a time, picked with the toggle.
+  const paid = useMemo(() => (plans || []).filter((p) => p.code !== 'free'), [plans]);
+  const lengths = useMemo(() => [...new Set(paid.map((p) => p.duration_days))].sort((a, b) => a - b), [paid]);
+  const [length, setLength] = useState(null);
+  const chosen = lengths.includes(length) ? length
+    : (paid.find((p) => p.recommended) || paid[Math.floor(paid.length / 2)] || {}).duration_days;
+  // saving against buying the shortest length of the same plan again and again
+  const saving = (p) => {
+    const base = paid.filter((x) => x.name === p.name).sort((a, b) => a.duration_days - b.duration_days)[0];
+    if (!base || base.code === p.code || !base.price) return 0;
+    return Math.round(100 * (1 - (p.price / p.duration_days) / (base.price / base.duration_days)));
+  };
+  const bestSaving = (days) => Math.max(0, ...paid.filter((p) => p.duration_days === days).map(saving));
+  const free = (plans || []).find((p) => p.code === 'free');
+  const shown = paid.filter((p) => p.duration_days === chosen);
+
   return (
-    <div className="wrap section">
-      <h1 className="page-title">Membership plans</h1>
-      <p className="section-sub" style={{ marginTop: 6 }}>
-        {site.launch_free_mode
-          ? 'Launch offer: every feature is free for all members right now. Paid plans start when the offer ends.'
-          : `Registration is free and includes ${site.free_profile_views} full profile views. Choose a paid plan to open unlimited profiles, see contact details and chat.`}
-      </p>
+    <div className="wrap pricing">
+      <div className="pricing-head">
+        <h1>Simple plans for serious intent</h1>
+        <p>
+          {site.launch_free_mode
+            ? 'Launch offer: every feature is free for all members right now. Paid plans start when the offer ends.'
+            : 'Start free to explore lifestyle matches, then upgrade when you are ready for unlimited conversations and contact details.'}
+        </p>
+        {lengths.length > 1 && (
+          <div className="dur" role="group" aria-label="Plan length">
+            {lengths.map((d) => (
+              <button type="button" key={d} className={d === chosen ? 'on' : ''} aria-pressed={d === chosen} onClick={() => setLength(d)}>
+                {months(d)} Months{bestSaving(d) > 0 ? ` (Save ${bestSaving(d)}%)` : ''}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {m?.paid && (
         <div className="banner banner-good" style={{ marginBottom: 22 }}>
           <span>You are on <strong>{m.plan_name}</strong> till {formatDate(m.expires_at)} ({daysLeft(m.expires_at)} days left). Choosing a new plan starts it from today.</span>
@@ -123,26 +154,36 @@ export default function Plans() {
       {!plans && <Loading />}
       {plans && (
         <div className="plans">
-          {plans.map((p) => (
-            <PlanCard key={p.code} plan={p} site={site} busy={busy} onChoose={choose}
+          {free && <PlanCard plan={free} site={site} busy={busy} onChoose={choose} user={user} current={user && user.role !== 'admin' && !m?.paid} />}
+          {shown.map((p, i) => (
+            <PlanCard key={p.code} plan={p} site={site} busy={busy} onChoose={choose} user={user} soft={i === shown.length - 1 && !p.recommended}
               current={user && user.role !== 'admin' && (m?.plan_code === p.code)} />
           ))}
         </div>
       )}
       {meta?.payments?.test_mode && (
-        <p className="muted small" style={{ marginTop: 16 }}>Test mode: online payment is not connected yet, so choosing a plan activates it without any charge.</p>
+        <p className="muted small" style={{ marginTop: 18, textAlign: 'center' }}>Test mode: online payment is not connected yet, so choosing a plan activates it without any charge.</p>
       )}
 
-      <div className="faq" style={{ marginTop: 44, maxWidth: 760 }}>
-        <h2 className="section-title">Questions about membership</h2>
-        <details><summary>What can I do on the free plan?</summary>
-          <p>Create a profile with photos, search with every filter, shortlist profiles, send interests and open {site.free_profile_views} full profiles. Profiles you have already opened stay available.</p></details>
-        <details><summary>What changes when I upgrade?</summary>
-          <p>You can open unlimited profiles, see the mobile number and email of members (up to the number in your plan) and chat once an interest is accepted.</p></details>
-        <details><summary>How do I pay?</summary>
-          <p>Pay online by UPI, card or net banking. To pay offline, contact our support team and we will activate the plan on your profile.</p></details>
-        <details><summary>What happens when my plan ends?</summary>
-          <p>Your profile, shortlist and conversations stay. You move back to the free plan until you renew.</p></details>
+      <div className="billing">
+        <div className="billing-head">
+          <h2><Icon name="shield" size={24} /> Transparent billing, zero hidden renewals</h2>
+          <span className="muted">UPI, cards and net banking supported</span>
+        </div>
+        <div className="billing-qa faq">
+          <div>
+            <h3>Do you auto-renew?</h3>
+            <p>No. A plan is a one-time payment and ends on its last day. Nothing is charged again unless you choose a plan yourself.</p>
+          </div>
+          <div>
+            <h3>What happens when my plan ends?</h3>
+            <p>Your profile, shortlist and conversations stay. You move back to the Free plan until you buy again.</p>
+          </div>
+          <div>
+            <h3>What can I do on the Free plan?</h3>
+            <p>Create a profile with photos, search with every filter, shortlist, send interests and open {site.free_profile_views} full profiles.</p>
+          </div>
+        </div>
       </div>
 
       {testPay && (

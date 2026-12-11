@@ -202,9 +202,8 @@ export function Stories() {
                   {s.photo
                     ? <img src={siteImageUrl(s.photo)} alt={s.is_sample ? 'Sample wedding photo' : `${s.bride_name} and ${s.groom_name}`} loading="lazy" />
                     : <div className="story-nophoto" aria-hidden="true"><Icon name="heart" size={46} /></div>}
-                  {s.is_sample && <span className="badge badge-sample story-tag" title="Placeholder added to show how the site looks. Not a real customer.">Sample</span>}
+                  {s.is_sample && <span className="badge badge-sample on-photo" title="Placeholder added to show how the site looks. Not a real customer.">Sample</span>}
                 </div>
-                <div className="toran" aria-hidden="true" />
                 <div className="story-body">
                   <h3>{s.bride_name} and {s.groom_name}</h3>
                   <div className="muted small">{[s.city, s.wedding_date ? `Married ${formatDate(s.wedding_date)}` : null].filter(Boolean).join(', ')}</div>

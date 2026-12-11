@@ -358,7 +358,7 @@ function Approvals() {
 
 /* ---------- plans ---------- */
 
-const NEW_PLAN = { name: '', price: '', duration_days: 90, contact_views: 30, can_message: true, featured_listing: false, recommended: false, active: true, features: '', sort: 10 };
+const NEW_PLAN = { name: '', tagline: '', price: '', duration_days: 90, contact_views: 30, can_message: true, featured_listing: false, recommended: false, active: true, features: '', sort: 10 };
 
 function PlansAdmin() {
   const { toast, site } = useApp();
@@ -430,6 +430,9 @@ function PlansAdmin() {
                   <Field label="Contact views" hint="How many members' mobile and email this plan can open."><input type="number" min="0" value={edit.contact_views} onChange={(e) => setEdit({ ...edit, contact_views: e.target.value })} /></Field>
                 </>
               )}
+              <Field label="One-line description" hint="Shown under the plan name on the pricing page." wide>
+                <input type="text" value={edit.tagline || ''} maxLength={80} onChange={(e) => setEdit({ ...edit, tagline: e.target.value })} />
+              </Field>
               <Field label="Features shown on the plan card" hint="One per line." wide>
                 <textarea value={edit.features} onChange={(e) => setEdit({ ...edit, features: e.target.value })} />
               </Field>
@@ -717,7 +720,6 @@ function HomePhotos() {
   const [imgs, setImgs] = useState(null);
   const [busy, setBusy] = useState('');
   const heroInput = useRef(null);
-  const journeyInput = useRef(null);
   const instaInput = useRef(null);
   useEffect(() => { api('/admin/site-images').then(setImgs).catch(() => setImgs({ hero: [], journey: null, insta: [] })); }, []);
   const upload = (slot) => async (e) => {
@@ -741,7 +743,7 @@ function HomePhotos() {
   return (
     <div className="card stack">
       <h2>Home page photos</h2>
-      <p className="muted" style={{ margin: 0 }}>Real photos replace the illustrations on the home page. Use only photos you have the right to use: the client's own, or licensed stock photos.</p>
+      <p className="muted" style={{ margin: 0 }}>These photos show at the top of the home page and in the Instagram row. Use only photos you have the right to use: the client's own, or licensed stock photos.</p>
       <div>
         <div className="row-between">
           <strong>Top banner slideshow ({imgs.hero.length} of 6)</strong>
@@ -759,24 +761,6 @@ function HomePhotos() {
                 <button type="button" className="link-btn" style={{ color: 'var(--danger)' }} onClick={() => remove(imageId)}>Remove</button>
               </div>
             ))}
-          </div>
-        )}
-      </div>
-      <div>
-        <div className="row-between">
-          <strong>Photo beside "How it works"</strong>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={busy === 'journey'} onClick={() => journeyInput.current.click()}>
-            <Icon name="camera" size={15} /> {busy === 'journey' ? 'Uploading…' : imgs.journey ? 'Replace photo' : 'Add photo'}
-          </button>
-          <input ref={journeyInput} type="file" accept="image/jpeg,image/png,image/webp" className="hide" onChange={upload('journey')} aria-label="Choose the How it works photo" />
-        </div>
-        <span className="field-hint">A tall (portrait) photo works best. It is shown in an arch frame.</span>
-        {imgs.journey && (
-          <div className="site-photos">
-            <div className="site-photo site-photo-tall">
-              <img src={siteImageUrl(imgs.journey)} alt="How it works" />
-              <button type="button" className="link-btn" style={{ color: 'var(--danger)' }} onClick={() => remove(imgs.journey)}>Remove</button>
-            </div>
           </div>
         )}
       </div>

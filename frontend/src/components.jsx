@@ -28,6 +28,13 @@ const ICONS = {
   right: <path d="M9 18l6-6-6-6" />,
   left: <path d="M15 18l-6-6 6-6" />,
   up: <path d="M18 15l-6-6-6 6" />,
+  arrowl: <path d="M19 12H5M12 19l-7-7 7-7" />,
+  arrowr: <path d="M5 12h14M12 5l7 7-7 7" />,
+  spark: <path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />,
+  bookmark: <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />,
+  send: <path d="M22 2L11 13M22 2l-7 20-4-9-9-4z" />,
+  share: <><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></>,
+  okc: <><circle cx="12" cy="12" r="9" /><path d="M8.4 12.3l2.4 2.4 4.8-5" /></>,
   minus: <path d="M6 12h12" />,
   crown: <path d="M3 18h18l1.5-10-5.5 4-5-7-5 7-5.5-4z" />,
   camera: <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></>,
@@ -54,26 +61,47 @@ export function Icon({ name, size = 18 }) {
   );
 }
 
-/* ---------- photo frame ---------- */
+/* ---------- photos, verified tick, match score, chips ---------- */
 
-function Silhouette({ gender }) {
-  if (gender === 'female') {
-    return (
-      <svg viewBox="0 0 120 150" className="silhouette" aria-hidden="true">
-        <path d="M22 150c0-30 16-44 38-44s38 14 38 44z" fill="currentColor" opacity=".5" />
-        <circle cx="60" cy="74" r="22" fill="currentColor" opacity=".5" />
-        <path d="M60 38c-24 0-37 19-37 44 0 26-6 46-10 68h18c0-24 3-44 3-64 0-18 10-30 26-30s26 12 26 30c0 20 3 40 3 64h18c-4-22-10-42-10-68 0-25-13-44-37-44z" fill="currentColor" />
-        <circle cx="60" cy="64" r="2.6" fill="var(--haldi)" />
-      </svg>
-    );
-  }
+export const initialOf = (p) => ((p?.name || '').trim().charAt(0) || '?').toUpperCase();
+const SAMPLE_TIP = 'Sample profile added to show how the site looks. Not a real member.';
+
+// Green seal with a tick: the profile was checked and marked verified by the team.
+export function VTick({ title = 'Verified by our team' }) {
   return (
-    <svg viewBox="0 0 120 150" className="silhouette" aria-hidden="true">
-      <path d="M18 150c0-32 19-46 42-46s42 14 42 46z" fill="currentColor" opacity=".5" />
-      <circle cx="60" cy="74" r="23" fill="currentColor" opacity=".5" />
-      <path d="M33 66c-2-21 11-34 27-34s29 13 27 34c-8-7-17-10-27-10s-19 3-27 10z" fill="currentColor" />
-      <circle cx="60" cy="38" r="4" fill="var(--haldi)" />
-    </svg>
+    <span className="vtick" title={title} role="img" aria-label={title}>
+      <svg width="20" height="20" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="none" d="M12 1.8l2.5 1.9 3.1-.3 1.1 2.9 2.6 1.7-.9 3 .9 3-2.6 1.7-1.1 2.9-3.1-.3L12 22.2l-2.5-1.9-3.1.3-1.1-2.9-2.6-1.7.9-3-.9-3 2.6-1.7 1.1-2.9 3.1.3z" />
+        <path fill="none" d="M8.3 12.2l2.5 2.5 4.9-5.1" />
+      </svg>
+    </span>
+  );
+}
+
+export function MatchPill({ value, label = 'Match' }) {
+  if (value === undefined || value === null) return null;
+  return <span className="mpill">{value}% {label}</span>;
+}
+
+// A choice people switch on and off.
+export function Chip({ on, onClick, children }) {
+  return (
+    <button type="button" className={`vchip${on ? ' on' : ''}`} aria-pressed={!!on} onClick={onClick}>
+      {on && <Icon name="check" size={14} />}{children}
+    </button>
+  );
+}
+
+// The picture area of a large card: the photo, or the first letter of the name on a soft tint.
+export function CardPhoto({ p }) {
+  return (
+    <>
+      {p.photo
+        ? <img src={photoUrl(p.photo)} alt={`Photo of ${p.name}`} loading="lazy" />
+        : <span className="photo-initial" aria-hidden="true">{initialOf(p)}</span>}
+      {!p.photo && p.photo_locked && <span className="photo-lock"><Icon name="lock" size={12} /> Photo protected</span>}
+      {p.is_sample && <span className="badge badge-sample on-photo" title={SAMPLE_TIP}>Sample</span>}
+    </>
   );
 }
 
@@ -83,7 +111,7 @@ export function Photo({ p, size = 'md', photoId }) {
     <div className={`photo photo-${size} ${p?.gender === 'female' ? 'photo-f' : 'photo-m'}`}>
       {id
         ? <img src={photoUrl(id)} alt={p?.name ? `Photo of ${p.name}` : 'Profile photo'} loading="lazy" />
-        : <Silhouette gender={p?.gender} />}
+        : <span className="photo-initial" aria-hidden="true">{initialOf(p)}</span>}
       {!id && p?.photo_locked && <span className="photo-lock"><Icon name="lock" size={12} /> Photo protected</span>}
     </div>
   );
@@ -96,7 +124,7 @@ export function Badges({ p }) {
     <span className="badges">
       {p.verified && <span className="badge badge-verified"><Icon name="shield" size={13} /> Verified</span>}
       {p.premium && <span className="badge badge-premium"><Icon name="crown" size={13} /> Premium</span>}
-      {p.is_sample && <span className="badge badge-sample" title="Sample profile added to show how the site looks. Not a real member.">Sample</span>}
+      {p.is_sample && <span className="badge badge-sample" title={SAMPLE_TIP}>Sample</span>}
     </span>
   );
 }
@@ -126,6 +154,35 @@ export function ProfileTile({ p }) {
         <Badges p={p} />
       </div>
     </Link>
+  );
+}
+
+export function MatchCard({ p, shortlisted, onShortlist, sent, onInterest, actions = true, style }) {
+  const to = `/profile/${p.id}`;
+  return (
+    <article className="mcard" style={style}>
+      <Link to={to} className={`mcard-photo${p.gender === 'male' ? ' m' : ''}`} aria-label={`Open profile of ${p.name}`}><CardPhoto p={p} /></Link>
+      <div className="mcard-body">
+        <div className="mcard-top">
+          <div style={{ minWidth: 0 }}>
+            <Link to={to} className="mcard-name">{p.name}{p.age ? `, ${p.age}` : ''}</Link>{p.verified && <VTick />}
+          </div>
+          <MatchPill value={p.match_percent} />
+        </div>
+        <div className="muted">{[p.profession, p.city, cmToFeet(p.height_cm)].filter(Boolean).join(' \u2022 ')}</div>
+        {p.prompt ? <p className="mcard-quote">"{p.prompt}"</p> : (p.about_short ? <p className="mcard-quote">{p.about_short}</p> : null)}
+        <div className="tags">{(p.lifestyle || []).slice(0, 3).map((t) => <span className="tag" key={t}>{t}</span>)}</div>
+      </div>
+      {actions && (
+        <div className="mcard-foot">
+          <button type="button" className={`round-btn${shortlisted ? ' on' : ''}`} aria-pressed={!!shortlisted} onClick={onShortlist}
+            aria-label={shortlisted ? `Remove ${p.name} from shortlist` : `Shortlist ${p.name}`}><Icon name="bookmark" /></button>
+          <button type="button" className="btn btn-primary" disabled={sent} onClick={onInterest}>
+            <Icon name="heart" /> {sent ? 'Interest sent' : 'Send interest'}
+          </button>
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -438,12 +495,12 @@ export function AppTabs() {
   const { pathname } = useLocation();
   const c = user?.counts || {};
   let tabs;
-  if (!user) tabs = [['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Search'], ['plans', '/plans', 'crown', 'Plans'], ['account', '/login', 'user', 'Log in']];
-  else if (user.role === 'admin') tabs = [['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Search'], ['admin', '/admin', 'shield', 'Admin']];
+  if (!user) tabs = [['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Discover'], ['plans', '/plans', 'crown', 'Plans'], ['account', '/login', 'user', 'Log in']];
+  else if (user.role === 'admin') tabs = [['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Discover'], ['admin', '/admin', 'shield', 'Admin']];
   else {
     tabs = [
-      ['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Search'], ['matches', '/my/matches', 'heart', 'Matches'],
-      ['inbox', '/my/interests', 'mail', 'Inbox', (c.interests_pending || 0) + (c.unread_messages || 0)], ['me', '/my', 'user', 'Me'],
+      ['home', '/', 'home', 'Home'], ['search', '/search', 'search', 'Discover'], ['matches', '/my/matches', 'heart', 'Matches'],
+      ['inbox', '/my/messages', 'mail', 'Inbox', (c.interests_pending || 0) + (c.unread_messages || 0)], ['me', '/my', 'user', 'Me'],
     ];
   }
   const active = pathname.startsWith('/admin') ? 'admin'
@@ -500,17 +557,18 @@ function SiteHeader() {
           <Icon name={nav ? 'x' : 'menu'} size={22} />
         </button>
         <nav className={`main-nav${nav ? ' open' : ''}`} aria-label="Main">
-          <NavLink to="/search">Search</NavLink>
-          {user && !isAdmin && <NavLink to="/my/matches">My matches</NavLink>}
+          <NavLink to="/search">Discover</NavLink>
+          {user && !isAdmin && <NavLink to="/my/matches">Matches</NavLink>}
+          {user && !isAdmin && <NavLink to="/my/messages">Inbox</NavLink>}
           <NavLink to="/plans">Membership</NavLink>
-          <NavLink to="/stories">Success stories</NavLink>
-          <NavLink to="/help">Help</NavLink>
+          <NavLink to="/stories">Stories</NavLink>
+          <NavLink to="/safety">Safety</NavLink>
           {!user && <NavLink to="/login" className="only-mobile">Log in</NavLink>}
-          {!user && <NavLink to="/register" className="only-mobile">Register free</NavLink>}
+          {!user && <NavLink to="/register" className="only-mobile">Start free profile</NavLink>}
         </nav>
         <div className="header-right">
           {!user && <Link to="/login" className="btn btn-ghost btn-sm hide-mobile">Log in</Link>}
-          {!user && <Link to="/register" className="btn btn-primary btn-sm hide-mobile">Register free</Link>}
+          {!user && <Link to="/register" className="btn btn-primary btn-sm hide-mobile">Start free profile</Link>}
           {free && (
             <Link to="/plans" className="views-pill hide-mobile" title="Free profile views used">
               <Icon name="eye" size={14} /> {Math.min(user.views.used, user.views.limit)} of {user.views.limit} free views used
@@ -556,39 +614,29 @@ export function Footer() {
   const { site } = useApp();
   return (
     <footer className="site-footer">
-      <div className="toran" aria-hidden="true" />
-      <div className="wrap footer-grid">
+      <div className="wrap footer-top">
         <div>
-          <div className="brand brand-footer"><span className="brand-hi">शादीविवाह</span><span className="brand-en">.com</span></div>
-          <p className="footer-note">A matrimonial service for brides, grooms and their families.</p>
-          {site.support_phone && <p className="footer-note"><Icon name="phone" size={14} /> {site.support_phone}</p>}
-          {site.support_email && <p className="footer-note"><Icon name="mail" size={14} /> {site.support_email}</p>}
-          {site.instagram_url && (
-            <p className="footer-note"><Icon name="camera" size={14} /> <a href={site.instagram_url} target="_blank" rel="noopener noreferrer">Follow us on Instagram</a></p>
-          )}
+          <div className="brand"><span className="brand-hi">शादीविवाह</span><span className="brand-en">.com</span></div>
+          <p>Modern matches, timeless roots.</p>
         </div>
-        <div>
-          <h4>Find a match</h4>
-          <Link to="/search?gender=female">Search brides</Link>
-          <Link to="/search?gender=male">Search grooms</Link>
-          <Link to="/register">Register free</Link>
-          <Link to="/plans">Membership plans</Link>
-        </div>
-        <div>
-          <h4>Company</h4>
-          <Link to="/about">About us</Link>
+        <nav className="footer-links" aria-label="Footer">
+          <Link to="/search">Discover</Link>
+          <Link to="/plans">Membership</Link>
           <Link to="/stories">Success stories</Link>
-          <Link to="/contact">Contact us</Link>
-          <Link to="/help">Help and FAQ</Link>
-        </div>
-        <div>
-          <h4>Trust and safety</h4>
-          <Link to="/safety">Safety tips</Link>
-          <Link to="/privacy">Privacy policy</Link>
-          <Link to="/terms">Terms of use</Link>
-        </div>
+          <Link to="/safety">Safety</Link>
+          <Link to="/about">About</Link>
+          <Link to="/help">Help</Link>
+          <Link to="/contact">Contact</Link>
+          <Link to="/privacy">Privacy</Link>
+          <Link to="/terms">Terms</Link>
+        </nav>
       </div>
-      <div className="wrap footer-base">© {new Date().getFullYear()} {site.site_name}. All rights reserved.</div>
+      <div className="wrap footer-base">
+        <span>© {new Date().getFullYear()} {site.site_name}. All rights reserved.</span>
+        {site.support_phone && <span><Icon name="phone" size={14} /> {site.support_phone}</span>}
+        {site.support_email && <span><Icon name="mail" size={14} /> {site.support_email}</span>}
+        {site.instagram_url && <span><Icon name="camera" size={14} /> <a href={site.instagram_url} target="_blank" rel="noopener noreferrer">Instagram</a></span>}
+      </div>
     </footer>
   );
 }

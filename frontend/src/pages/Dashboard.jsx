@@ -5,7 +5,7 @@ import { api } from '../api';
 import { useApp } from '../app';
 import { IS_APP } from '../platform';
 import {
-  Badges, CheckList, Confirm, Empty, Field, Icon, Loading, Pager, Photo, ProfileRow, ProfileTile, Select, Toggle, facts,
+  Badges, CheckList, Chip, Confirm, Empty, Field, Icon, Loading, MatchPill, Pager, Photo, ProfileRow, ProfileTile, Select, Toggle, VTick, facts,
 } from '../components';
 import { daysLeft, formatDate, formatTime, heightOptions, inr, timeAgo } from '../format';
 import { shrink } from '../image';
@@ -273,29 +273,46 @@ function Visitors() {
 
 /* ---------- messages ---------- */
 
+// Ready-made openers. Tapping one puts it in the message box; nothing is sent until the member presses Send.
+const ICEBREAKERS = ['What does your ideal Sunday look like?', 'What do you like most about your city?', 'Shall our families talk this weekend?'];
+
+// Interests and conversations: chats, interests waiting for a reply and the shortlist on the left, the open chat on the right.
 function Messages() {
   const { toast, handleLimit, refresh } = useApp();
   const [params, setParams] = useSearchParams();
   const withId = params.get('with');
+  const [pane, setPane] = useState('chats');
   const [list, setList] = useState(null);
+  const [received, setReceived] = useState(null);
+  const [saved, setSaved] = useState(null);
   const [thread, setThread] = useState(null);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const endRef = useRef(null);
+  const inputRef = useRef(null);
 
   const loadList = useCallback(() => { api('/conversations').then(setList).catch(() => setList({ items: [] })); }, []);
+  const loadSide = useCallback(() => {
+    api('/interests?box=received').then((r) => setReceived(r.items.filter((i) => i.status === 'pending'))).catch(() => setReceived([]));
+    api('/me/shortlist').then((r) => setSaved(r.items)).catch(() => setSaved([]));
+  }, []);
   const loadThread = useCallback(async () => {
     if (!withId) { setThread(null); return; }
     try { setThread(await api(`/messages/${withId}`)); setError(''); } catch (e) { setThread(null); setError(e.message); }
   }, [withId]);
 
-  useEffect(() => { loadList(); const t = setInterval(loadList, 20000); return () => clearInterval(t); }, [loadList]);
+  useEffect(() => { loadList(); loadSide(); const t = setInterval(loadList, 20000); return () => clearInterval(t); }, [loadList, loadSide]);
   useEffect(() => {
     loadThread().then(() => { refresh(); loadList(); });
     if (!withId) return undefined;
     const t = setInterval(loadThread, 6000);
     return () => clearInterval(t);
   }, [loadThread, withId, refresh, loadList]);
+  // open the newest chat by itself on wide screens, so the right side is never empty
+  useEffect(() => {
+    if (!withId && list && list.items.length && window.matchMedia('(min-width: 961px)').matches) setParams({ with: list.items[0].profile.id }, { replace: true });
+  }, [withId, list, setParams]);
   const count = thread?.items.length || 0;
   useEffect(() => { if (endRef.current) endRef.current.scrollTop = endRef.current.scrollHeight; }, [count, withId]);
 
@@ -309,60 +326,143 @@ function Messages() {
       loadList();
     } catch (err) { if (!handleLimit(err)) toast(err.message, 'err'); }
   };
+  const respond = async (item, action) => {
+    setBusy(true);
+    try {
+      await api(`/interests/${item.id}/respond`, { method: 'POST', body: { action } });
+      toast(action === 'accept' ? 'Interest accepted. You can chat now.' : 'Interest declined');
+      loadSide(); loadList(); refresh();
+      if (action === 'accept') { setPane('chats'); setParams({ with: item.profile.id }); }
+    } catch (err) { if (!handleLimit(err)) toast(err.message, 'err'); }
+    setBusy(false);
+  };
+  const line = (q) => [q.profession, q.city].filter(Boolean).join(' • ');
+  const other = thread?.profile;
 
   return (
     <>
-      <h1 className="page-title">Messages</h1>
-      {list && list.items.length === 0 ? (
-        <Empty title="No conversations yet"><span>You can chat with a member once an interest between you is accepted.</span>
-          <Link to="/my/interests" className="btn btn-ghost btn-sm">See interests</Link></Empty>
-      ) : (
-        <div className="chat">
-          <div className="chat-list">
-            {!list && <Loading />}
-            {list && list.items.map((c) => (
-              <button type="button" key={c.profile.id} className={c.profile.id === withId ? 'on' : ''} onClick={() => setParams({ with: c.profile.id })}>
-                <Photo p={c.profile} size="xs" />
-                <span className="grow" style={{ minWidth: 0 }}>
-                  <strong>{c.profile.name}</strong>
-                  <span className="last" style={{ display: 'block' }}>{c.last ? `${c.last.mine ? 'You: ' : ''}${c.last.text}` : 'Say namaste'}</span>
-                </span>
-                {c.unread > 0 && <span className="pill pill-brand">{c.unread}</span>}
-              </button>
+      <h1 className="page-title">Interests &amp; conversations</h1>
+      <p className="section-sub" style={{ marginTop: 8, marginBottom: 0 }}>Chat directly with mutual matches and manage incoming interests.</p>
+      <div className={`inbox chat${withId ? ' has-chat' : ''}`}>
+        <div className="inbox-list">
+          <div className="inbox-tabs" role="tablist">
+            {[['chats', `Chats (${list ? list.items.length : 0})`], ['received', `Received (${received ? received.length : 0})`], ['saved', 'Shortlisted']].map(([k, label]) => (
+              <button type="button" key={k} role="tab" aria-selected={pane === k} className={pane === k ? 'on' : ''} onClick={() => setPane(k)}>{label}</button>
             ))}
           </div>
-          <div className="chat-main">
-            {!withId && <div className="loading">Choose a conversation to read it.</div>}
-            {withId && error && <div className="loading">{error}</div>}
-            {withId && thread && (
-              <>
-                <div className="chat-head">
-                  <Photo p={thread.profile} size="xs" />
-                  <Link to={`/profile/${thread.profile.id}`}>{thread.profile.name}</Link>
-                  <span className="muted small">{thread.profile.profile_id}</span>
-                </div>
-                <div className="chat-msgs" ref={endRef}>
-                  {thread.items.length === 0 && <div className="muted" style={{ margin: 'auto' }}>No messages yet. Start with a namaste.</div>}
-                  {thread.items.map((m) => (
-                    <div key={m.id} className={`msg${m.mine ? ' mine' : ''}`}>{m.text}<time>{formatDate(m.created_at)}, {formatTime(m.created_at)}</time></div>
-                  ))}
-                </div>
-                {thread.can_send ? (
-                  <form className="chat-form" onSubmit={send}>
-                    <input type="text" value={text} maxLength={1000} placeholder="Type a message" onChange={(e) => setText(e.target.value)} aria-label="Message" />
-                    <button type="submit" className="btn btn-primary">Send</button>
-                  </form>
-                ) : (
-                  <div className="chat-form" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                    <span className="muted"><Icon name="lock" size={15} /> {thread.reason}</span>
-                    {/paid/.test(thread.reason) && <Link to="/plans" className="btn btn-accent btn-sm">Upgrade to reply</Link>}
-                  </div>
-                )}
-              </>
+          <div className="inbox-items chat-list">
+            {pane === 'chats' && !list && <Loading />}
+            {pane === 'chats' && list && list.items.length === 0 && (
+              <div className="inbox-empty"><span>No conversations yet. You can chat with a member once an interest between you is accepted.</span></div>
             )}
+            {pane === 'chats' && list && list.items.map((c) => (
+              <button type="button" key={c.profile.id} className={`conv${c.profile.id === withId ? ' on' : ''}`} onClick={() => setParams({ with: c.profile.id })}>
+                <Photo p={c.profile} size="xs" />
+                <span className="conv-main">
+                  <span className="conv-top">
+                    <span className="conv-name">{c.profile.name}{c.profile.age ? `, ${c.profile.age}` : ''}</span>
+                    <span className="conv-time">{c.last ? timeAgo(c.last.created_at) : ''}</span>
+                  </span>
+                  <span className="conv-last last">{c.last ? `${c.last.mine ? 'You: ' : ''}${c.last.text}` : 'Say namaste'}</span>
+                  <span className="row" style={{ gap: 8 }}>
+                    <MatchPill value={c.profile.match_percent} />
+                    {c.unread > 0 && <span className="pill pill-brand">{c.unread} new</span>}
+                  </span>
+                </span>
+              </button>
+            ))}
+
+            {pane === 'received' && !received && <Loading />}
+            {pane === 'received' && received && received.length === 0 && (
+              <div className="inbox-empty"><span>No interests are waiting for your reply.</span></div>
+            )}
+            {pane === 'received' && received && received.map((i) => (
+              <div className="conv" key={i.id} style={{ cursor: 'default' }}>
+                <Link to={`/profile/${i.profile.id}`}><Photo p={i.profile} size="xs" /></Link>
+                <span className="conv-main">
+                  <span className="conv-top">
+                    <Link to={`/profile/${i.profile.id}`} className="conv-name" style={{ color: 'inherit' }}>{i.profile.name}{i.profile.age ? `, ${i.profile.age}` : ''}</Link>
+                    <span className="conv-time">{timeAgo(i.created_at)}</span>
+                  </span>
+                  <span className="conv-last">{i.message ? `"${i.message}"` : line(i.profile)}</span>
+                  <span className="conv-actions">
+                    <button type="button" className="btn btn-good btn-sm" disabled={busy} onClick={() => respond(i, 'accept')}>Accept</button>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => respond(i, 'decline')}>Decline</button>
+                  </span>
+                </span>
+              </div>
+            ))}
+
+            {pane === 'saved' && !saved && <Loading />}
+            {pane === 'saved' && saved && saved.length === 0 && (
+              <div className="inbox-empty"><span>Your shortlist is empty. Tap the bookmark on any profile to keep it here.</span></div>
+            )}
+            {pane === 'saved' && saved && saved.map((q) => (
+              <Link to={`/profile/${q.id}`} className="conv" key={q.id}>
+                <Photo p={q} size="xs" />
+                <span className="conv-main">
+                  <span className="conv-name">{q.name}{q.age ? `, ${q.age}` : ''}</span>
+                  <span className="conv-last">{line(q)}</span>
+                </span>
+              </Link>
+            ))}
           </div>
         </div>
-      )}
+
+        <div className="inbox-main chat-main">
+          {!withId && <div className="inbox-empty"><span>Choose a conversation to read it.</span></div>}
+          {withId && error && <div className="inbox-empty"><span>{error}</span></div>}
+          {withId && !error && !thread && <Loading />}
+          {withId && thread && (
+            <>
+              <div className="chat-head">
+                <button type="button" className="round-btn chat-back" aria-label="Back to all conversations" onClick={() => setParams({})}><Icon name="arrowl" /></button>
+                <Photo p={other} size="xs" />
+                <div className="chat-who">
+                  <Link to={`/profile/${other.id}`} style={{ color: 'inherit' }}><strong>{other.name}{other.age ? `, ${other.age}` : ''}</strong></Link>{other.verified && <VTick />}
+                  <div className="muted">{[line(other), other.match_percent !== undefined ? `${other.match_percent}% match` : null].filter(Boolean).join(' • ')}</div>
+                </div>
+                <Link to={`/profile/${other.id}`} className="btn btn-ghost btn-sm">View profile</Link>
+              </div>
+              {thread.common && thread.common.length > 0 && (
+                <div className="chat-note">
+                  <Icon name="spark" size={20} />
+                  <span>You both matched on {thread.common.slice(0, 3).map((t, i, all) => (
+                    <span key={t}><strong>{t}</strong>{i < all.length - 2 ? ', ' : i === all.length - 2 ? ' and ' : ''}</span>
+                  ))}.</span>
+                </div>
+              )}
+              <div className="chat-msgs" ref={endRef}>
+                {thread.items.length === 0 && <div className="muted" style={{ margin: 'auto' }}>No messages yet. Start with a namaste.</div>}
+                {thread.items.map((m) => (
+                  <div key={m.id} className={`msg${m.mine ? ' mine' : ''}`}>{m.text}<time>{formatDate(m.created_at)}, {formatTime(m.created_at)}</time></div>
+                ))}
+              </div>
+              <div className="chat-foot">
+                {thread.can_send ? (
+                  <>
+                    <div className="ice">
+                      <span>Icebreakers:</span>
+                      {ICEBREAKERS.map((q) => (
+                        <button type="button" key={q} className="vchip" onClick={() => { setText(q); if (inputRef.current) inputRef.current.focus(); }}>{q}</button>
+                      ))}
+                    </div>
+                    <form className="chat-form" onSubmit={send}>
+                      <input ref={inputRef} type="text" value={text} maxLength={1000} placeholder="Write a warm, thoughtful message…" onChange={(e) => setText(e.target.value)} aria-label="Message" />
+                      <button type="submit" className="btn btn-primary"><Icon name="send" size={17} /> Send</button>
+                    </form>
+                  </>
+                ) : (
+                  <div className="row-between">
+                    <span className="muted"><Icon name="lock" size={15} /> {thread.reason}</span>
+                    {/paid/.test(thread.reason) && <Link to="/plans" className="btn btn-primary btn-sm">Upgrade to reply</Link>}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </>
   );
 }
@@ -371,14 +471,14 @@ function Messages() {
 
 const PROFILE_TABS = [
   ['basic', 'Basic details'], ['religion', 'Religion'], ['career', 'Education and work'], ['family', 'Family'],
-  ['about', 'About'], ['partner', 'Partner preferences'], ['contact', 'Contact'],
+  ['about', 'About and lifestyle'], ['partner', 'Partner preferences'], ['contact', 'Contact'],
 ];
 const TAB_FIELDS = {
   basic: ['name', 'profile_for', 'height_cm', 'marital_status', 'mother_tongue', 'state', 'city', 'diet', 'smoke', 'drink'],
   religion: ['religion', 'caste', 'sub_caste', 'gotra', 'manglik', 'rashi', 'birth_time', 'birth_place'],
   career: ['education', 'education_detail', 'profession', 'employed_in', 'company', 'annual_income'],
   family: ['father_occupation', 'mother_occupation', 'brothers', 'sisters', 'family_type', 'family_values', 'family_status', 'family_city'],
-  about: ['about'],
+  about: ['about', 'interests', 'ideal_sunday', 'looking_for'],
   contact: ['email', 'mobile'],
 };
 const AGES = Array.from({ length: 53 }, (_, i) => 18 + i);
@@ -496,9 +596,29 @@ function EditProfile() {
         )}
 
         {tab === 'about' && (
-          <Field label="About" hint={`${(f.about || '').length} of 1500 characters. Write about education, work, nature, hobbies and family.`}>
-            <textarea style={{ minHeight: 200 }} maxLength={1500} {...inp('about')} />
-          </Field>
+          <div className="stack">
+            <div className="field">
+              <span className="field-label">Interests</span>
+              <div className="vchips">
+                {masters.interests.map((t) => {
+                  const picked = (f.interests || []).includes(t);
+                  return (
+                    <Chip key={t} on={picked} onClick={() => set('interests')(picked ? f.interests.filter((x) => x !== t) : [...(f.interests || []), t].slice(0, 6))}>{t}</Chip>
+                  );
+                })}
+              </div>
+              <span className="field-hint">Pick up to 6. They show as labels on your profile and help others find you. "Non-smoker" and "Vegetarian" come from your smoking and diet answers.</span>
+            </div>
+            <Field label="My ideal Sunday" hint={`${(f.ideal_sunday || '').length} of 200 characters. One or two lines that show how you like to spend a free day.`}>
+              <input type="text" maxLength={200} {...inp('ideal_sunday')} />
+            </Field>
+            <Field label="What I'm looking for in a partner" hint={`${(f.looking_for || '').length} of 400 characters.`}>
+              <textarea style={{ minHeight: 90 }} maxLength={400} {...inp('looking_for')} />
+            </Field>
+            <Field label="About" hint={`${(f.about || '').length} of 1500 characters. Write about education, work, nature, hobbies and family.`}>
+              <textarea style={{ minHeight: 180 }} maxLength={1500} {...inp('about')} />
+            </Field>
+          </div>
         )}
 
         {tab === 'partner' && (

@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api';
+import { api, photoUrl } from '../api';
 import { useApp } from '../app';
-import { Badges, Empty, Field, Icon, Loading, Modal, Photo, Select, useInterest } from '../components';
+import { Empty, Field, Icon, Loading, MatchPill, Modal, Photo, Select, VTick, initialOf, useInterest } from '../components';
 import { brideOrGroom, cmToFeet, incomeLabel, timeAgo } from '../format';
 
 function Rows({ rows }) {
   const shown = rows.filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0));
   if (!shown.length) return <p className="muted">Not added yet.</p>;
   return (
-    <dl className="dl">
+    <dl className="dl2">
       {shown.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{Array.isArray(v) ? v.join(', ') : v}</dd></div>)}
     </dl>
   );
 }
+
+const TABS = [['career', 'Education & Career'], ['family', 'Family & Roots'], ['partner', 'Partner Preferences'], ['basics', 'Basics']];
 
 export default function ProfileView() {
   const { id } = useParams();
@@ -27,6 +29,7 @@ export default function ProfileView() {
   const [reporting, setReporting] = useState(false);
   const [report, setReport] = useState({ reason: '', details: '' });
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState('career');
 
   const load = useCallback(async () => {
     setError(null); setLimit(null);
@@ -99,89 +102,165 @@ export default function ProfileView() {
 
   const it = rel.interest;
   const isAdmin = user.role === 'admin';
+  const self = !p.profile_for || p.profile_for === 'Self';
+  const first = (p.name || '').split(' ')[0];
+  // Share the profile link with family: the phone's share sheet where there is one, otherwise copy the link.
+  const share = async () => {
+    const url = `${window.location.origin}/profile/${p.profile_id || p.id}`;
+    const text = `${p.name}${p.age ? `, ${p.age}` : ''} on ${site.site_name}`;
+    try {
+      if (navigator.share) await navigator.share({ title: text, text, url });
+      else { await navigator.clipboard.writeText(url); toast('Profile link copied. Paste it in a message to your family.'); }
+    } catch (e) { if (e && e.name !== 'AbortError') toast('Could not share this profile. Copy the link from the address bar.', 'err'); }
+  };
 
   return (
-    <div className="wrap section">
+    <div className="wrap pv">
+      <div className="pv-bar">
+        <Link to="/search"><Icon name="arrowl" size={18} /> Back to Discover</Link>
+        <span>{p.last_active ? `Active ${timeAgo(p.last_active)} • ` : ''}{self ? 'Self-managed profile' : `Profile managed by family (${p.profile_for.toLowerCase()})`}</span>
+      </div>
+
       {rel.own && (
-        <div className="banner" style={{ marginBottom: 20 }}>
+        <div className="banner" style={{ marginBottom: 22 }}>
           <span>This is how other members see your profile.</span>
           <Link to="/my/profile" className="btn btn-ghost btn-sm"><Icon name="edit" size={15} /> Edit profile</Link>
         </div>
       )}
       {!rel.own && !isAdmin && !views.unlimited && (
-        <div className="banner" style={{ marginBottom: 20 }}>
+        <div className="banner" style={{ marginBottom: 22 }}>
           <span>You have opened <strong>{Math.min(views.used, views.limit)} of {views.limit}</strong> free profiles.</span>
           <Link to="/plans" className="btn btn-ghost btn-sm">Upgrade for unlimited profiles</Link>
         </div>
       )}
 
-      <div className="profile-top">
+      <div className="pv-grid profile-top">
         <div>
-          <Photo p={p} size="lg" photoId={active} />
-          {p.photos.length > 1 && (
-            <div className="thumbs">
-              {p.photos.map((ph) => (
-                <button type="button" key={ph} className={ph === active ? 'on' : ''} onClick={() => setActive(ph)} aria-label="Show this photo">
-                  <Photo p={p} size="xs" photoId={ph} />
-                </button>
+          <div className="pv-photo-card">
+            <div className={`pv-photo${p.gender === 'male' ? ' m' : ''}`}>
+              {active
+                ? <img src={photoUrl(active)} alt={`Photo of ${p.name}`} />
+                : <span className="photo-initial" aria-hidden="true">{initialOf(p)}</span>}
+              {!active && p.photo_locked && <span className="photo-lock"><Icon name="lock" size={12} /> Photo protected</span>}
+              {p.is_sample && <span className="badge badge-sample on-photo" title="Sample profile added to show how the site looks. Not a real member.">Sample</span>}
+            </div>
+            {p.photos.length > 1 && (
+              <div className="thumbs" style={{ paddingTop: 14 }}>
+                {p.photos.map((ph) => (
+                  <button type="button" key={ph} className={ph === active ? 'on' : ''} onClick={() => setActive(ph)} aria-label="Show this photo">
+                    <Photo p={p} size="xs" photoId={ph} />
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="pv-photo-foot">
+              <div className="row-between">
+                {p.verified
+                  ? <span className="vchip-static"><VTick /> Verified by our team</span>
+                  : <span className="vchip-static">{brideOrGroom(p.gender)} profile {p.profile_id}</span>}
+                {data.match && <MatchPill value={data.match.percent} />}
+              </div>
+
+              {!rel.own && !isAdmin && (
+                <div className="pv-actions">
+                  {!it && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => sendInterest(p.id, load)}><Icon name="heart" /> Send interest</button>}
+                  {it && it.status === 'pending' && it.direction === 'sent' && (
+                    <button type="button" className="btn btn-ghost" disabled={busy} onClick={withdraw}><Icon name="clock" size={16} /> Interest sent. Withdraw</button>
+                  )}
+                  {it && it.status === 'pending' && it.direction === 'received' && (
+                    <>
+                      <button type="button" className="btn btn-good" disabled={busy} onClick={() => respond('accept')}><Icon name="check" /> Accept interest</button>
+                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => respond('decline')}>Decline</button>
+                    </>
+                  )}
+                  {it && it.status === 'accepted' && (
+                    <button type="button" className="btn btn-primary" onClick={() => (rel.can_chat ? navigate(`/my/messages?with=${p.id}`) : handleLimit({ status: 402, code: 'chat_locked', message: rel.chat_reason }))}>
+                      <Icon name="chat" /> Chat
+                    </button>
+                  )}
+                  {it && it.status === 'declined' && <span className="pill">{it.direction === 'sent' ? 'Interest not accepted' : 'You declined this interest'}</span>}
+                  <button type="button" className={`round-btn${rel.shortlisted ? ' on' : ''}`} disabled={busy} onClick={toggleShortlist} aria-pressed={rel.shortlisted}
+                    aria-label={rel.shortlisted ? 'Remove from shortlist' : 'Add to shortlist'}><Icon name="bookmark" /></button>
+                </div>
+              )}
+              {it && it.status === 'accepted' && <span className="pill pill-good" style={{ alignSelf: 'flex-start' }}><Icon name="check" size={14} /> Interest accepted</span>}
+            </div>
+          </div>
+
+          {data.match && (
+            <div className="compat match-box">
+              <h2>Compatibility breakdown</h2>
+              {data.match.groups.map((g) => (
+                <div className="compat-row" key={g.label}>
+                  <div><span>{g.label}</span><b>{g.percent}%</b></div>
+                  <div className={`cbar${g.percent === 100 ? ' full' : ''}`} role="img" aria-label={`${g.label}: ${g.ok} of ${g.total} points match`}><span style={{ width: `${Math.max(g.percent, 3)}%` }} /></div>
+                </div>
               ))}
+              <span className="muted small">Based on your partner preferences and what your two profiles have in common.</span>
             </div>
           )}
         </div>
 
         <div>
-          <div className="row" style={{ marginBottom: 6 }}>
-            <span className="muted">{brideOrGroom(p.gender)} profile {p.profile_id}</span>
-            <Badges p={p} />
-          </div>
-          <h1 className="profile-name">{p.name}</h1>
-          <ul className="profile-key">
-            {[p.age && `${p.age} years`, cmToFeet(p.height_cm), p.marital_status, [p.religion, p.caste].filter(Boolean).join(', '),
-              p.mother_tongue, p.profession, [p.city, p.state].filter(Boolean).join(', ')].filter(Boolean).map((x) => <li key={x}>{x}</li>)}
-          </ul>
-          <div className="muted small">
-            {p.profile_for && p.profile_for !== 'Self' ? `Profile managed by family (${p.profile_for.toLowerCase()})` : 'Profile managed by self'}
-            {p.last_active ? `, active ${timeAgo(p.last_active)}` : ''}
+          <h1 className="pv-name profile-name">{p.name}{p.age ? `, ${p.age}` : ''}</h1>
+          <p className="pv-line">
+            {[[p.profession, p.company].filter(Boolean).join(' at '), [p.city, p.state].filter(Boolean).join(', '), cmToFeet(p.height_cm), p.mother_tongue].filter(Boolean).join(' • ')}
+          </p>
+          <div className="tags">
+            {(p.lifestyle || []).map((t) => <span className="tag" key={t}>{t}</span>)}
+            {p.marital_status && <span className="tag">{p.marital_status}</span>}
+            {p.religion && <span className="tag">{[p.religion, p.caste].filter(Boolean).join(', ')}</span>}
           </div>
 
-          {!rel.own && !isAdmin && (
-            <div className="row" style={{ marginTop: 18 }}>
-              {!it && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => sendInterest(p.id, load)}><Icon name="heart" /> Send interest</button>}
-              {it && it.status === 'pending' && it.direction === 'sent' && (
-                <>
-                  <span className="pill pill-warn"><Icon name="clock" size={14} /> Interest sent, waiting for reply</span>
-                  <button type="button" className="link-btn" disabled={busy} onClick={withdraw}>Withdraw</button>
-                </>
-              )}
-              {it && it.status === 'pending' && it.direction === 'received' && (
-                <>
-                  <button type="button" className="btn btn-good" disabled={busy} onClick={() => respond('accept')}><Icon name="check" /> Accept interest</button>
-                  <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => respond('decline')}>Decline</button>
-                </>
-              )}
-              {it && it.status === 'accepted' && <span className="pill pill-good"><Icon name="check" size={14} /> Interest accepted</span>}
-              {it && it.status === 'declined' && <span className="pill">{it.direction === 'sent' ? 'Interest not accepted' : 'You declined this interest'}</span>}
-              {it && it.status === 'accepted' && (
-                <button type="button" className="btn btn-ghost" onClick={() => (rel.can_chat ? navigate(`/my/messages?with=${p.id}`) : handleLimit({ status: 402, code: 'chat_locked', message: rel.chat_reason }))}>
-                  <Icon name="chat" /> Chat
-                </button>
-              )}
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={toggleShortlist} aria-pressed={rel.shortlisted}>
-                <Icon name="star" /> {rel.shortlisted ? 'Shortlisted' : 'Shortlist'}
-              </button>
-            </div>
+          {p.ideal_sunday && <div className="pcard"><span className="pcard-label">My ideal Sunday</span><p className="pcard-big">{p.ideal_sunday}</p></div>}
+          {(p.looking_for || partner.about_partner) && (
+            <div className="pcard"><span className="pcard-label">What I'm looking for in a partner</span><p>{p.looking_for || partner.about_partner}</p></div>
           )}
+          {p.about && <div className="pcard"><span className="pcard-label">About {rel.own ? 'me' : first}</span><p className="about-text">{p.about}</p></div>}
 
-          {data.match && (
-            <div className="match-box">
-              <div><div className="match-num">{data.match.percent}%</div><div className="small">match with your preferences</div></div>
-              <div className="match-checks">
-                {data.match.checks.map((c) => (
-                  <span key={c.label} className={`pill ${c.ok ? 'pill-good' : ''}`}><Icon name={c.ok ? 'check' : 'x'} size={13} /> {c.label}</span>
-                ))}
-              </div>
+          <div className="ptabs">
+            <div className="ptabs-head" role="tablist">
+              {TABS.map(([k, label]) => (
+                <button type="button" key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
+              ))}
             </div>
-          )}
+            <div className="ptabs-body" role="tabpanel">
+              {tab === 'career' && (
+                <Rows rows={[
+                  ['Role and organisation', [p.profession, p.company].filter(Boolean).join(', ')], ['Education', [p.education, p.education_detail].filter(Boolean).join(', ')],
+                  ['Annual income', incomeLabel(p.annual_income, meta)], ['Employed in', p.employed_in],
+                  ['Work location', [p.city, p.state].filter(Boolean).join(', ')],
+                ]} />
+              )}
+              {tab === 'family' && (
+                <Rows rows={[
+                  ['Father', p.father_occupation], ['Mother', p.mother_occupation],
+                  ['Brothers', p.brothers === null || p.brothers === undefined ? null : String(p.brothers)],
+                  ['Sisters', p.sisters === null || p.sisters === undefined ? null : String(p.sisters)],
+                  ['Family type', p.family_type], ['Family values', p.family_values], ['Family status', p.family_status], ['Family lives in', p.family_city],
+                  ['Religion', p.religion], ['Community (caste)', p.caste], ['Sub-caste', p.sub_caste], ['Gotra', p.gotra],
+                  ['Manglik', p.manglik], ['Rashi', p.rashi], ['Birth time', p.birth_time], ['Birth place', p.birth_place],
+                ]} />
+              )}
+              {tab === 'partner' && (
+                <Rows rows={[
+                  ['Age', (partner.age_min || partner.age_max) && `${partner.age_min || 18} to ${partner.age_max || 70} years`],
+                  ['Height', (partner.height_min || partner.height_max) && `${partner.height_min ? cmToFeet(partner.height_min) : 'Any'} to ${partner.height_max ? cmToFeet(partner.height_max) : 'any'}`],
+                  ['Marital status', partner.marital_status], ['Religion', partner.religion], ['Community', partner.caste],
+                  ['Mother tongue', partner.mother_tongue], ['Education', partner.education], ['Profession', partner.profession],
+                  ['Income from', partner.income_min ? incomeLabel(partner.income_min, meta) : null], ['State', partner.state],
+                  ['Diet', partner.diet], ['Manglik', partner.manglik && partner.manglik !== 'Any' ? partner.manglik : null],
+                ]} />
+              )}
+              {tab === 'basics' && (
+                <Rows rows={[
+                  ['Profile ID', p.profile_id], ['Age', p.age && `${p.age} years`], ['Height', p.height_cm && `${cmToFeet(p.height_cm)} (${p.height_cm} cm)`],
+                  ['Marital status', p.marital_status], ['Mother tongue', p.mother_tongue], ['Lives in', [p.city, p.state].filter(Boolean).join(', ')],
+                  ['Diet', p.diet], ['Smoking', p.smoke], ['Drinking', p.drink],
+                ]} />
+              )}
+            </div>
+          </div>
 
           {!rel.own && (
             <div className="contact-box">
@@ -206,70 +285,23 @@ export default function ProfileView() {
                     </div>
                   </div>
                   {rel.contact_rule !== 'hidden' && (
-                    <button type="button" className="btn btn-accent btn-sm" disabled={busy} onClick={seeContact}>See contact details</button>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={seeContact}>See contact details</button>
                   )}
                 </>
               )}
             </div>
           )}
-        </div>
-      </div>
 
-      <div style={{ marginTop: 32 }}>
-        <section className="psection">
-          <h2>About {rel.own ? 'me' : (p.name || '').split(' ')[0]}</h2>
-          {p.about ? <p className="about-text">{p.about}</p> : <p className="muted">Not added yet.</p>}
-        </section>
-        <section className="psection">
-          <h2>Basic details</h2>
-          <Rows rows={[
-            ['Age', p.age && `${p.age} years`], ['Height', p.height_cm && `${cmToFeet(p.height_cm)} (${p.height_cm} cm)`],
-            ['Marital status', p.marital_status], ['Mother tongue', p.mother_tongue], ['Lives in', [p.city, p.state].filter(Boolean).join(', ')],
-            ['Diet', p.diet], ['Smoking', p.smoke], ['Drinking', p.drink],
-          ]} />
-        </section>
-        <section className="psection">
-          <h2>Religion and community</h2>
-          <Rows rows={[
-            ['Religion', p.religion], ['Community (caste)', p.caste], ['Sub-caste', p.sub_caste], ['Gotra', p.gotra],
-            ['Manglik', p.manglik], ['Rashi', p.rashi], ['Birth time', p.birth_time], ['Birth place', p.birth_place],
-          ]} />
-        </section>
-        <section className="psection">
-          <h2>Education and career</h2>
-          <Rows rows={[
-            ['Education', p.education], ['College / details', p.education_detail], ['Profession', p.profession],
-            ['Employed in', p.employed_in], ['Company', p.company], ['Annual income', incomeLabel(p.annual_income, meta)],
-          ]} />
-        </section>
-        <section className="psection">
-          <h2>Family</h2>
-          <Rows rows={[
-            ['Father', p.father_occupation], ['Mother', p.mother_occupation],
-            ['Brothers', p.brothers === null || p.brothers === undefined ? null : String(p.brothers)],
-            ['Sisters', p.sisters === null || p.sisters === undefined ? null : String(p.sisters)],
-            ['Family type', p.family_type], ['Family values', p.family_values], ['Family status', p.family_status], ['Family lives in', p.family_city],
-          ]} />
-        </section>
-        <section className="psection">
-          <h2>Partner preferences</h2>
-          {partner.about_partner && <p className="about-text">{partner.about_partner}</p>}
-          <Rows rows={[
-            ['Age', (partner.age_min || partner.age_max) && `${partner.age_min || 18} to ${partner.age_max || 70} years`],
-            ['Height', (partner.height_min || partner.height_max) && `${partner.height_min ? cmToFeet(partner.height_min) : 'Any'} to ${partner.height_max ? cmToFeet(partner.height_max) : 'any'}`],
-            ['Marital status', partner.marital_status], ['Religion', partner.religion], ['Community', partner.caste],
-            ['Mother tongue', partner.mother_tongue], ['Education', partner.education], ['Profession', partner.profession],
-            ['Income from', partner.income_min ? incomeLabel(partner.income_min, meta) : null], ['State', partner.state],
-            ['Diet', partner.diet], ['Manglik', partner.manglik && partner.manglik !== 'Any' ? partner.manglik : null],
-          ]} />
-        </section>
-
-        {!rel.own && !isAdmin && (
-          <div className="row" style={{ borderTop: '1px solid var(--line)', paddingTop: 18 }}>
-            <button type="button" className="link-btn" onClick={() => setReporting(true)}><Icon name="flag" size={14} /> Report this profile</button>
-            <button type="button" className="link-btn" onClick={toggleBlock}><Icon name="ban" size={14} /> {rel.blocked ? 'Unblock this member' : 'Block this member'}</button>
+          <div className="pv-links">
+            <button type="button" className="link-btn" onClick={share}><Icon name="share" size={15} /> Share with family</button>
+            {!rel.own && !isAdmin && (
+              <>
+                <button type="button" className="link-btn" onClick={() => setReporting(true)}><Icon name="flag" size={14} /> Report this profile</button>
+                <button type="button" className="link-btn" onClick={toggleBlock}><Icon name="ban" size={14} /> {rel.blocked ? 'Unblock this member' : 'Block this member'}</button>
+              </>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {reporting && (

@@ -5,7 +5,7 @@ from ..db import db
 from ..security import active_member, current_user
 from ..utils import (
     accepted_ids, blocked_ids, card, find_member, get_settings, has_paid, interest_between,
-    new_id, notify, now_iso, unlimited,
+    match_details, new_id, notify, now_iso, unlimited,
 )
 
 router = APIRouter(prefix="/api", tags=["interests"])
@@ -128,8 +128,9 @@ def conversations(user=Depends(current_user)):
             continue
         conv = _conv(uid, pid)
         last = db.messages.find_one({"conv": conv}, sort=[("created_at", -1)])
+        match = match_details(user, other)
         items.append({
-            "profile": card(other, user, partner_ids),
+            "profile": dict(card(other, user, partner_ids), **({"match_percent": match["percent"]} if match else {})),
             "last": None if not last else {"text": last["text"], "created_at": last["created_at"], "mine": last["from_id"] == uid},
             "unread": db.messages.count_documents({"conv": conv, "to_id": uid, "read": False}),
         })
@@ -154,8 +155,11 @@ def thread(other_id: str, user=Depends(current_user)):
     conv = _conv(user["_id"], other["_id"])
     rows = list(db.messages.find({"conv": conv}).sort("created_at", 1).limit(500))
     db.messages.update_many({"conv": conv, "to_id": user["_id"], "read": False}, {"$set": {"read": True}})
+    match = match_details(user, other)
     return {
-        "profile": card(other, user, {other["_id"]}),
+        "profile": dict(card(other, user, {other["_id"]}), **({"match_percent": match["percent"]} if match else {})),
+        # lifestyle labels the two profiles share, shown above the conversation
+        "common": match["common"] if match else [],
         "items": [{"id": r["_id"], "mine": r["from_id"] == user["_id"], "text": r["text"], "created_at": r["created_at"]} for r in rows],
         "can_send": can_send,
         "reason": reason,

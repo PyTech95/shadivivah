@@ -276,6 +276,7 @@ def _clean_plan(payload, existing=None):
     try:
         p.update({
             "name": name,
+            "tagline": str(payload.get("tagline", p.get("tagline") or "")).strip()[:80],
             "price": max(0, int(payload.get("price", p.get("price") or 0))),
             "duration_days": max(0, int(payload.get("duration_days", p.get("duration_days") or 0))),
             "contact_views": max(0, int(payload.get("contact_views", p.get("contact_views") or 0))),
@@ -306,11 +307,14 @@ def create_plan(payload: dict = Body(...)):
     code = re.sub(r"[^a-z0-9]+", "-", str(payload.get("code") or payload.get("name") or "").strip().lower()).strip("-")[:30]
     if not code:
         raise HTTPException(422, "Give the plan a name.")
-    if db.plans.find_one({"code": code}):
-        raise HTTPException(409, "A plan with this name already exists.")
     plan = _clean_plan(payload)
     if plan["price"] <= 0 or plan["duration_days"] <= 0:
         raise HTTPException(422, "A paid plan needs a price and a duration in days.")
+    if db.plans.find_one({"code": code}):
+        # the same plan name can be sold for several durations (3, 6 and 12 months)
+        code = f"{code}-{plan['duration_days']}"[:36]
+        if db.plans.find_one({"code": code}):
+            raise HTTPException(409, "A plan with this name and duration already exists.")
     plan.update({"_id": new_id(), "code": code})
     db.plans.insert_one(plan)
     return plan_out(plan)

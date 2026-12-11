@@ -62,6 +62,13 @@ INCOME_BANDS = [
 
 DIET = ["Vegetarian", "Non-vegetarian", "Eggetarian", "Jain", "Vegan"]
 HABIT = ["No", "Occasionally", "Yes"]
+# Interests a member can pick for their profile. Together with "Non-smoker" and "Vegetarian", which are worked
+# out from the smoking and diet answers, they are the lifestyle labels shown on cards and used as filters.
+INTERESTS = [
+    "Fitness & outdoors", "Pet friendly", "Design & Tech", "Travel", "Food & cooking", "Music",
+    "Reading", "Movies", "Sports", "Spiritual", "Art & craft", "Volunteering",
+]
+LIFESTYLE = ["Non-smoker", "Vegetarian"] + INTERESTS
 MANGLIK = ["No", "Yes", "Anshik (partial)", "Don't know"]
 RASHI = [
     "Mesh (Aries)", "Vrishabh (Taurus)", "Mithun (Gemini)", "Kark (Cancer)", "Singh (Leo)",
@@ -130,6 +137,8 @@ def as_dict():
         "income_bands": INCOME_BANDS,
         "diet": DIET,
         "habit": HABIT,
+        "interests": INTERESTS,
+        "lifestyle": LIFESTYLE,
         "manglik": MANGLIK,
         "rashi": RASHI,
         "family_type": FAMILY_TYPE,

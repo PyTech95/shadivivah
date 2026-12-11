@@ -14,47 +14,46 @@ from .db import db
 from .security import hash_password
 from .utils import DEFAULT_SETTINGS, iso_in, new_id, next_profile_id, now, now_iso
 
+def _paid(code, name, tagline, months, price, contacts, sort, recommended=False, assisted=False):
+    feats = [
+        "Open unlimited profiles",
+        "Unlimited interests and chat with accepted matches",
+        f"See mobile and email of {contacts} members",
+        "Profile shown higher in search",
+    ]
+    if assisted:
+        feats = [
+            "Everything in ShadiVivah Pro",
+            f"See mobile and email of {contacts} members",
+            "A relationship manager from our team",
+            "Help with shortlisting and family introductions",
+        ]
+    return {
+        "code": code, "name": name, "tagline": tagline, "price": price, "duration_days": months * 30 + (5 if months == 12 else 0),
+        "contact_views": contacts, "can_message": True, "featured_listing": True, "recommended": recommended,
+        "active": True, "sort": sort, "features": feats,
+    }
+
+
+# Starting plans. Names, prices and what each plan includes are placeholders to edit in Admin > Plans.
+# Two paid plans, each sold for 3, 6 and 12 months; the Membership page shows one duration at a time.
 DEFAULT_PLANS = [
     {
-        "code": "free", "name": "Free", "price": 0, "duration_days": 0, "contact_views": 0,
-        "can_message": False, "featured_listing": False, "recommended": False, "active": True, "sort": 0,
+        "code": "free", "name": "Free", "tagline": "Create a profile and explore matches", "price": 0, "duration_days": 0,
+        "contact_views": 0, "can_message": False, "featured_listing": False, "recommended": False, "active": True, "sort": 0,
         "features": [
             "Create your profile with photos",
-            "Search with every filter",
+            "Search with every lifestyle and family filter",
             "Open a limited number of full profiles",
             "Send interests every day",
         ],
     },
-    {
-        "code": "silver", "name": "Silver", "price": 1499, "duration_days": 90, "contact_views": 30,
-        "can_message": True, "featured_listing": False, "recommended": False, "active": True, "sort": 1,
-        "features": [
-            "Open unlimited profiles",
-            "See mobile and email of 30 members",
-            "Chat with accepted matches",
-            "Unlimited interests",
-        ],
-    },
-    {
-        "code": "gold", "name": "Gold", "price": 2499, "duration_days": 180, "contact_views": 75,
-        "can_message": True, "featured_listing": False, "recommended": True, "active": True, "sort": 2,
-        "features": [
-            "Open unlimited profiles",
-            "See mobile and email of 75 members",
-            "Chat with accepted matches",
-            "Unlimited interests",
-        ],
-    },
-    {
-        "code": "platinum", "name": "Platinum", "price": 3999, "duration_days": 365, "contact_views": 200,
-        "can_message": True, "featured_listing": True, "recommended": False, "active": True, "sort": 3,
-        "features": [
-            "Open unlimited profiles",
-            "See mobile and email of 200 members",
-            "Chat with accepted matches",
-            "Your profile shown first in search",
-        ],
-    },
+    _paid("pro-3", "ShadiVivah Pro", "Best for an active, self-managed search", 3, 2499, 20, 1),
+    _paid("pro-6", "ShadiVivah Pro", "Best for an active, self-managed search", 6, 3799, 45, 2, recommended=True),
+    _paid("pro-12", "ShadiVivah Pro", "Best for an active, self-managed search", 12, 5999, 100, 3),
+    _paid("assisted-3", "Pro+ Assisted", "Personal help from our team for you and your family", 3, 5999, 45, 4, assisted=True),
+    _paid("assisted-6", "Pro+ Assisted", "Personal help from our team for you and your family", 6, 8999, 90, 5, assisted=True),
+    _paid("assisted-12", "Pro+ Assisted", "Personal help from our team for you and your family", 12, 14999, 200, 6, assisted=True),
 ]
 
 
@@ -182,6 +181,35 @@ def _weighted(rng, pairs):
     return pairs[-1][0]
 
 
+SUNDAYS = [
+    "A slow breakfast with family, then a long walk and a good cup of chai.",
+    "Morning run, home-cooked lunch and an evening with a book.",
+    "Temple in the morning, cricket with cousins and dinner out with friends.",
+    "Trying a new recipe, calling my parents and planning the next trip.",
+    "A drive out of the city with music on and no fixed plan.",
+    "Yoga at sunrise, the weekly market and cooking for everyone at home.",
+    "Sleeping in, a movie with my sister and street food in the evening.",
+    "Football with friends in the morning and a quiet evening at home.",
+]
+LOOKING_FOR = [
+    "Someone kind and curious, who values both a career and a warm family life.",
+    "A partner who is honest, easy to talk to and close to their family.",
+    "Someone grounded and ambitious, with respect for both our families.",
+    "A person with a sense of humour who likes simple things and good conversation.",
+    "An understanding partner to share responsibilities, travel and everyday life with.",
+    "Someone who is settled in their work, caring and open to living in any city.",
+]
+
+
+def _lifestyle(n, gender):
+    r = random.Random(f"lifestyle-{n}-{gender}")
+    return {
+        "interests": r.sample(M.INTERESTS, r.choice([2, 2, 3, 3, 4])),
+        "ideal_sunday": r.choice(SUNDAYS),
+        "looking_for": r.choice(LOOKING_FOR),
+    }
+
+
 def _sample_user(rng, n, gender):
     religion = _weighted(rng, RELIGION_WEIGHTS)
     first = rng.choice(NAMES[religion][gender])
@@ -210,10 +238,10 @@ def _sample_user(rng, n, gender):
     boost = 0
     roll = rng.random()
     if roll < 0.08:
-        membership = {"plan_code": "platinum", "plan_name": "Platinum", "started_at": now_iso(), "expires_at": iso_in(days=300), "contact_views_left": 200, "can_message": True, "source": "sample"}
+        membership = {"plan_code": "assisted-12", "plan_name": "Pro+ Assisted", "started_at": now_iso(), "expires_at": iso_in(days=300), "contact_views_left": 200, "can_message": True, "source": "sample"}
         boost = 1
     elif roll < 0.22:
-        membership = {"plan_code": "gold", "plan_name": "Gold", "started_at": now_iso(), "expires_at": iso_in(days=150), "contact_views_left": 75, "can_message": True, "source": "sample"}
+        membership = {"plan_code": "pro-6", "plan_name": "ShadiVivah Pro", "started_at": now_iso(), "expires_at": iso_in(days=150), "contact_views_left": 45, "can_message": True, "source": "sample"}
     return {
         "_id": new_id(), "profile_id": next_profile_id(), "role": "user", "status": "active",
         "verified": rng.random() < 0.6, "is_sample": True,
@@ -240,6 +268,7 @@ def _sample_user(rng, n, gender):
         "photos": [], "primary_photo": None, "photo_count": 0,
         "privacy": {"photo": "all", "contact": "premium"}, "hidden": False, "boost": boost,
         "membership": membership, "created_at": created.isoformat(), "last_active": last_active.isoformat(),
+        **_lifestyle(n, gender),
     }
 
 
@@ -371,6 +400,9 @@ def create_demo_member():
         "annual_income": 5, "membership": {"plan_code": "free"}, "boost": 0,
         "dob": (date.today() - timedelta(days=28 * 365 + 120)).isoformat(),
         "about": "I work as a software professional in Patna. I like travelling, cricket and spending time with family. Looking for an educated, understanding partner.",
+        "interests": ["Fitness & outdoors", "Travel", "Design & Tech"], "smoke": "No", "diet": "Vegetarian",
+        "ideal_sunday": "Morning run by the Ganga, filter coffee and cooking lunch with family.",
+        "looking_for": "Someone kind and curious, who values both a career and a warm family life.",
     })
     u["partner"].update({"age_min": 23, "age_max": 28, "religion": ["Hindu"], "marital_status": ["Never married"]})
     db.users.insert_one(u)

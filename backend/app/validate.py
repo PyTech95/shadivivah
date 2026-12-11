@@ -40,6 +40,9 @@ PROFILE_SPEC = {
     "smoke": ("choice", M.HABIT),
     "drink": ("choice", M.HABIT),
     "about": ("str", 1500),
+    "interests": ("list", M.INTERESTS, 6),
+    "ideal_sunday": ("str", 200),
+    "looking_for": ("str", 400),
     "father_occupation": ("str", 60),
     "mother_occupation": ("str", 60),
     "brothers": ("int", 0, 12),
@@ -80,10 +83,14 @@ def clean_profile(data: dict) -> dict:
         spec = PROFILE_SPEC.get(key)
         if not spec:
             continue
+        kind = spec[0]
+        if kind == "list":
+            picked = [v for v in (value if isinstance(value, list) else []) if v in spec[1]]
+            out[key] = list(dict.fromkeys(picked))[: spec[2]]
+            continue
         if value is None or value == "":
             out[key] = None
             continue
-        kind = spec[0]
         if kind == "str":
             text = str(value).strip()
             if len(text) > spec[1]:

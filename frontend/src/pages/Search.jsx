@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, toQuery } from '../api';
 import { useApp } from '../app';
 import {
-  CheckList, Empty, Field, Icon, Loading, Modal, Pager, ProfileRow, Segmented, Select, Toggle, useInterest,
+  CheckList, Chip, Empty, Field, Icon, Loading, MatchCard, Modal, Pager, Segmented, Select, useInterest,
 } from '../components';
 import { cmToFeet, heightOptions, incomeLabel } from '../format';
 
 const AGES = Array.from({ length: 53 }, (_, i) => 18 + i);
-const MULTI = ['marital_status', 'religion', 'caste', 'mother_tongue', 'education', 'profession', 'state', 'diet'];
+const MULTI = ['lifestyle', 'marital_status', 'religion', 'caste', 'mother_tongue', 'education', 'profession', 'state', 'diet'];
 const MULTI_LABEL = {
-  marital_status: 'Marital status', religion: 'Religion', caste: 'Community', mother_tongue: 'Mother tongue',
+  lifestyle: 'Lifestyle', marital_status: 'Marital status', religion: 'Religion', caste: 'Community', mother_tongue: 'Mother tongue',
   education: 'Education', profession: 'Profession', state: 'State', diet: 'Diet',
 };
 
@@ -43,13 +43,13 @@ export default function Search() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState(false);
-  const [city, setCity] = useState(f.city);
   const [pid, setPid] = useState(f.profile_id);
   const [shortlist, setShortlist] = useState(new Set());
   const [sent, setSent] = useState(new Set());
   const [saved, setSaved] = useState([]);
   const [saving, setSaving] = useState(null);
   const sendInterest = useInterest();
+  const navigate = useNavigate();
   const heights = useMemo(() => heightOptions(meta), [meta]);
 
   const update = (patch) => {
@@ -65,7 +65,7 @@ export default function Search() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.gender]);
 
-  useEffect(() => { setCity(f.city); setPid(f.profile_id); }, [f.city, f.profile_id]);
+  useEffect(() => { setPid(f.profile_id); }, [f.profile_id]);
 
   useEffect(() => {
     let alive = true;
@@ -85,6 +85,7 @@ export default function Search() {
   }, [user?.id]);
 
   const toggleShortlist = async (p) => {
+    if (!user) { navigate('/login', { state: { from: `/search?${params.toString()}` } }); return; }
     const has = shortlist.has(p.id);
     try {
       await api(`/shortlist/${p.id}`, { method: has ? 'DELETE' : 'POST' });
@@ -130,160 +131,174 @@ export default function Search() {
 
   if (!masters) return <div className="wrap section"><Loading /></div>;
 
+  const member = user && user.role === 'user';
+  const canAct = !user || member;
+  const toggleTag = (t) => update({ lifestyle: f.lifestyle.includes(t) ? f.lifestyle.filter((x) => x !== t) : [...f.lifestyle, t] });
+  const cities = [...new Set(Object.values(masters.states).flat())].sort();
+  // filters kept behind "More filters": show them open when any of them is in use
+  const moreInUse = ['marital_status', 'religion', 'caste', 'mother_tongue', 'education', 'profession', 'state', 'diet'].some((k) => f[k].length)
+    || !!(f.height_min || f.height_max || f.manglik || f.income_min || f.profile_id);
+  const sorts = [
+    { value: 'relevance', label: 'Recommended' }, ...(member ? [{ value: 'match', label: 'Highest match' }] : []),
+    { value: 'newest', label: 'Newest first' }, { value: 'active', label: 'Recently active' },
+    { value: 'age_asc', label: 'Youngest first' }, { value: 'age_desc', label: 'Oldest first' },
+  ];
+
   return (
-    <div className="wrap search-layout">
-      <aside className={`filters${drawer ? ' open' : ''}`} aria-label="Search filters">
-        <div className="filters-head">
-          <h2>Filters</h2>
-          <div className="row">
-            {chips.length > 0 && <button type="button" className="link-btn" onClick={clearAll}>Clear all</button>}
-            <button type="button" className="btn btn-primary btn-sm filters-close" onClick={() => setDrawer(false)}>
-              Show {data ? data.total : ''} profiles
-            </button>
-          </div>
+    <div className="wrap disc">
+      <div className="disc-head">
+        <div>
+          <h1 className="page-title">Discover compatible matches</h1>
+          <p className="section-sub" aria-live="polite" style={{ marginTop: 8 }}>
+            {loading && !data ? 'Finding profiles…' : `Showing ${data.total} ${data.total === 1 ? 'profile' : 'profiles'} matching your lifestyle preferences`}
+          </p>
         </div>
+        <div className="disc-sort">
+          <button type="button" className="btn btn-ghost btn-sm filter-fab" onClick={() => setDrawer(true)}>
+            <Icon name="filter" size={16} /> Filters{chips.length ? ` (${chips.length})` : ''}
+          </button>
+          {saved.length > 0 && (
+            <Select value="" aria-label="Saved searches" placeholder="Saved searches"
+              options={saved.map((x) => ({ value: x.query, label: x.name }))}
+              onChange={(q) => { if (q) setParams(q, { replace: true }); }} />
+          )}
+          {member && <button type="button" className="link-btn" onClick={() => setSaving('My search')}>Save this search</button>}
+          <label htmlFor="sort-by">Sort by</label>
+          <Select id="sort-by" value={sorts.some((o) => o.value === f.sort) ? f.sort : 'relevance'} onChange={(v) => update({ sort: v })} options={sorts} />
+        </div>
+      </div>
 
-        <div className="fgroup">
-          <h3>Looking for</h3>
-          <Segmented label="Looking for" value={f.gender || 'any'} onChange={(v) => update({ gender: v })}
-            options={[{ value: 'female', label: 'Brides' }, { value: 'male', label: 'Grooms' }, { value: 'any', label: 'All' }]} />
-        </div>
-
-        <div className="fgroup">
-          <h3>Age</h3>
-          <div className="pair">
-            <Select value={f.age_min} onChange={(v) => update({ age_min: v })} options={AGES} placeholder="From" aria-label="Age from" />
-            <span className="muted">to</span>
-            <Select value={f.age_max} onChange={(v) => update({ age_max: v })} options={AGES} placeholder="To" aria-label="Age to" />
+      <div className="disc-grid">
+        <aside className={`filters${drawer ? ' open' : ''}`} aria-label="Search filters">
+          <div className="filters-head">
+            <h2>Lifestyle &amp; Vibe</h2>
+            <div className="row">
+              {chips.length > 0 && <button type="button" className="link-btn" onClick={clearAll}>Reset all</button>}
+              <button type="button" className="btn btn-primary btn-sm filters-close" onClick={() => setDrawer(false)}>
+                Show {data ? data.total : ''} profiles
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="fgroup">
-          <h3>Height</h3>
-          <div className="pair">
-            <Select value={f.height_min} onChange={(v) => update({ height_min: v })} options={heights} placeholder="From" aria-label="Height from" />
-            <span className="muted">to</span>
-            <Select value={f.height_max} onChange={(v) => update({ height_max: v })} options={heights} placeholder="To" aria-label="Height to" />
+          <div className="fgroup">
+            <h3>Looking for</h3>
+            <Segmented label="Looking for" value={f.gender || 'any'} onChange={(v) => update({ gender: v })}
+              options={[{ value: 'female', label: 'Brides' }, { value: 'male', label: 'Grooms' }, { value: 'any', label: 'All' }]} />
           </div>
-        </div>
 
-        <div className="fgroup"><h3>Religion</h3>
-          <CheckList options={masters.religions} values={f.religion} onChange={(v) => update({ religion: v, caste: [] })} limit={5} />
-        </div>
-        <div className="fgroup"><h3>Community (caste)</h3>
-          <CheckList options={casteOptions} values={f.caste} onChange={(v) => update({ caste: v })} limit={6} />
-          {!f.religion.length && <span className="field-hint">Choose a religion to shorten this list.</span>}
-        </div>
-        <div className="fgroup"><h3>Mother tongue</h3>
-          <CheckList options={masters.mother_tongues} values={f.mother_tongue} onChange={(v) => update({ mother_tongue: v })} limit={5} />
-        </div>
-        <div className="fgroup"><h3>Marital status</h3>
-          <CheckList options={masters.marital_status} values={f.marital_status} onChange={(v) => update({ marital_status: v })} limit={5} />
-        </div>
-        <div className="fgroup"><h3>State</h3>
-          <CheckList options={Object.keys(masters.states)} values={f.state} onChange={(v) => update({ state: v })} limit={5} />
-          <form onSubmit={(e) => { e.preventDefault(); update({ city }); }}>
-            <Field label="City">
-              <input type="text" value={city} placeholder="Type a city, press Enter" onChange={(e) => setCity(e.target.value)}
-                onBlur={() => { if (city !== f.city) update({ city }); }} />
-            </Field>
-          </form>
-        </div>
-        <div className="fgroup"><h3>Education</h3>
-          <CheckList options={masters.education} values={f.education} onChange={(v) => update({ education: v })} limit={5} />
-        </div>
-        <div className="fgroup"><h3>Profession</h3>
-          <CheckList options={masters.professions} values={f.profession} onChange={(v) => update({ profession: v })} limit={5} />
-        </div>
-        <div className="fgroup"><h3>Annual income, at least</h3>
-          <Select value={f.income_min} onChange={(v) => update({ income_min: v })} placeholder="Any income"
-            options={masters.income_bands.filter((b) => b.code > 0).map((b) => ({ value: b.code, label: b.label }))} />
-        </div>
-        <div className="fgroup"><h3>Diet</h3>
-          <CheckList options={masters.diet} values={f.diet} onChange={(v) => update({ diet: v })} limit={5} />
-        </div>
-        <div className="fgroup"><h3>Manglik</h3>
-          <Select value={f.manglik} onChange={(v) => update({ manglik: v })} options={masters.manglik} placeholder="Does not matter" />
-        </div>
-        <div className="fgroup">
-          <Toggle checked={f.with_photo} onChange={(v) => update({ with_photo: v })} label="Only profiles with photo" />
-          <Toggle checked={f.verified_only} onChange={(v) => update({ verified_only: v })} label="Only verified profiles" />
-        </div>
-        <div className="fgroup">
-          <h3>Search by profile ID</h3>
-          <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); update({ profile_id: pid.trim() }); setDrawer(false); }}>
-            <input type="text" value={pid} placeholder="SV100123" onChange={(e) => setPid(e.target.value)} aria-label="Profile ID" />
-            <button type="submit" className="btn btn-ghost btn-sm">Find</button>
-          </form>
-        </div>
-      </aside>
+          <div className="fgroup">
+            <h3>Daily habits and interests</h3>
+            <div className="vchips">
+              {masters.lifestyle.map((t) => <Chip key={t} on={f.lifestyle.includes(t)} onClick={() => toggleTag(t)}>{t}</Chip>)}
+            </div>
+          </div>
 
-      <section>
-        <div className="results-head">
-          <div>
-            <h1 className="page-title">Search profiles</h1>
-            <div className="muted" aria-live="polite">{loading ? 'Searching…' : `${data.total} ${data.total === 1 ? 'profile' : 'profiles'} found`}</div>
+          <div className="fgroup">
+            <h3>Preferred city</h3>
+            <Select value={cities.includes(f.city) ? f.city : ''} onChange={(v) => update({ city: v })} options={cities} placeholder="All cities" aria-label="Preferred city" />
           </div>
-          <div className="row">
-            <button type="button" className="btn btn-ghost btn-sm filter-fab" onClick={() => setDrawer(true)}>
-              <Icon name="filter" size={16} /> Filters{chips.length ? ` (${chips.length})` : ''}
-            </button>
-            {saved.length > 0 && (
-              <Select value="" aria-label="Saved searches" placeholder="Saved searches"
-                options={saved.map((s) => ({ value: s.query, label: s.name }))}
-                onChange={(q) => { if (q) setParams(q, { replace: true }); }} />
-            )}
-            {user && user.role !== 'admin' && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSaving('My search')}>Save this search</button>
-            )}
-            <Select value={f.sort} onChange={(v) => update({ sort: v })} aria-label="Sort by"
-              options={[
-                { value: 'relevance', label: 'Sort: Recommended' }, { value: 'newest', label: 'Sort: Newest first' },
-                { value: 'active', label: 'Sort: Recently active' }, { value: 'age_asc', label: 'Sort: Youngest first' },
-                { value: 'age_desc', label: 'Sort: Oldest first' },
-              ]} />
-          </div>
-        </div>
 
-        {chips.length > 0 && (
-          <div className="chips">
-            {chips.map((c) => (
-              <span className="chip" key={c.label}>{c.label}
-                <button type="button" aria-label={`Remove filter ${c.label}`} onClick={() => update(c.clear)}><Icon name="x" size={13} /></button>
-              </span>
-            ))}
+          <div className="fgroup">
+            <h3>Age range</h3>
+            <div className="pair">
+              <Select value={f.age_min} onChange={(v) => update({ age_min: v })} options={AGES.map((a) => ({ value: a, label: `${a} yrs` }))} placeholder="From" aria-label="Age from" />
+              <span className="muted">to</span>
+              <Select value={f.age_max} onChange={(v) => update({ age_max: v })} options={AGES.map((a) => ({ value: a, label: `${a} yrs` }))} placeholder="To" aria-label="Age to" />
+            </div>
           </div>
-        )}
 
-        {loading && !data && <Loading label="Searching" />}
-        {data && data.items.length === 0 && !loading && (
-          <Empty title="No profiles match these filters">
-            <span>Remove a filter or widen the age range to see more profiles.</span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={clearAll}>Clear all filters</button>
-          </Empty>
-        )}
-        {data && data.items.length > 0 && (
-          <div className="results" style={{ opacity: loading ? 0.6 : 1 }}>
-            {data.items.map((p) => (
-              <ProfileRow key={p.id} p={p}>
-                {user && user.role !== 'admin' && (
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleShortlist(p)} aria-pressed={shortlist.has(p.id)}>
-                    <Icon name="star" size={15} /> {shortlist.has(p.id) ? 'Shortlisted' : 'Shortlist'}
-                  </button>
-                )}
-                {(!user || user.role !== 'admin') && (
-                  <button type="button" className="btn btn-ghost btn-sm" disabled={sent.has(p.id)}
-                    onClick={() => sendInterest(p.id, () => setSent(new Set([...sent, p.id])))}>
-                    <Icon name="heart" size={15} /> {sent.has(p.id) ? 'Interest sent' : 'Send interest'}
-                  </button>
-                )}
-                <Link to={`/profile/${p.id}`} className="btn btn-primary btn-sm">View profile</Link>
-              </ProfileRow>
-            ))}
+          <div className="fgroup">
+            <label className="switch-row">
+              <span><strong>Verified profiles only</strong><span className="muted small">Checked and marked by our team</span></span>
+              <input type="checkbox" checked={f.verified_only} onChange={(e) => update({ verified_only: e.target.checked })} />
+            </label>
+            <label className="switch-row">
+              <span><strong>With photo only</strong></span>
+              <input type="checkbox" checked={f.with_photo} onChange={(e) => update({ with_photo: e.target.checked })} />
+            </label>
           </div>
-        )}
-        {data && <Pager page={data.page} pages={data.pages} onPage={(n) => { update({ page: n }); window.scrollTo({ top: 0 }); }} />}
-      </section>
+
+          <details className="fgroup more-filters" open={moreInUse || undefined}>
+            <summary>Family, community and career filters <Icon name="down" size={16} /></summary>
+            <div className="fgroup"><h3>Religion</h3>
+              <CheckList options={masters.religions} values={f.religion} onChange={(v) => update({ religion: v, caste: [] })} limit={5} />
+            </div>
+            <div className="fgroup"><h3>Community (caste)</h3>
+              <CheckList options={casteOptions} values={f.caste} onChange={(v) => update({ caste: v })} limit={6} />
+              {!f.religion.length && <span className="field-hint">Choose a religion to shorten this list.</span>}
+            </div>
+            <div className="fgroup"><h3>Mother tongue</h3>
+              <CheckList options={masters.mother_tongues} values={f.mother_tongue} onChange={(v) => update({ mother_tongue: v })} limit={5} />
+            </div>
+            <div className="fgroup"><h3>Marital status</h3>
+              <CheckList options={masters.marital_status} values={f.marital_status} onChange={(v) => update({ marital_status: v })} limit={5} />
+            </div>
+            <div className="fgroup"><h3>State</h3>
+              <CheckList options={Object.keys(masters.states)} values={f.state} onChange={(v) => update({ state: v })} limit={5} />
+            </div>
+            <div className="fgroup"><h3>Height</h3>
+              <div className="pair">
+                <Select value={f.height_min} onChange={(v) => update({ height_min: v })} options={heights} placeholder="From" aria-label="Height from" />
+                <span className="muted">to</span>
+                <Select value={f.height_max} onChange={(v) => update({ height_max: v })} options={heights} placeholder="To" aria-label="Height to" />
+              </div>
+            </div>
+            <div className="fgroup"><h3>Education</h3>
+              <CheckList options={masters.education} values={f.education} onChange={(v) => update({ education: v })} limit={5} />
+            </div>
+            <div className="fgroup"><h3>Profession</h3>
+              <CheckList options={masters.professions} values={f.profession} onChange={(v) => update({ profession: v })} limit={5} />
+            </div>
+            <div className="fgroup"><h3>Annual income, at least</h3>
+              <Select value={f.income_min} onChange={(v) => update({ income_min: v })} placeholder="Any income"
+                options={masters.income_bands.filter((b) => b.code > 0).map((b) => ({ value: b.code, label: b.label }))} />
+            </div>
+            <div className="fgroup"><h3>Diet</h3>
+              <CheckList options={masters.diet} values={f.diet} onChange={(v) => update({ diet: v })} limit={5} />
+            </div>
+            <div className="fgroup"><h3>Manglik</h3>
+              <Select value={f.manglik} onChange={(v) => update({ manglik: v })} options={masters.manglik} placeholder="Does not matter" />
+            </div>
+            <div className="fgroup">
+              <h3>Search by profile ID</h3>
+              <form className="row" style={{ flexWrap: 'nowrap' }} onSubmit={(e) => { e.preventDefault(); update({ profile_id: pid.trim() }); setDrawer(false); }}>
+                <input type="text" value={pid} placeholder="SV100123" onChange={(e) => setPid(e.target.value)} aria-label="Profile ID" />
+                <button type="submit" className="btn btn-ghost btn-sm">Find</button>
+              </form>
+            </div>
+          </details>
+        </aside>
+
+        <section>
+          {chips.length > 0 && (
+            <div className="chips">
+              {chips.map((c) => (
+                <span className="chip" key={c.label}>{c.label}
+                  <button type="button" aria-label={`Remove filter ${c.label}`} onClick={() => update(c.clear)}><Icon name="x" size={13} /></button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {loading && !data && <Loading label="Finding profiles" />}
+          {data && data.items.length === 0 && !loading && (
+            <Empty title="No profiles match these filters">
+              <span>Switch a chip off or widen the age range to see more profiles.</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={clearAll}>Reset all filters</button>
+            </Empty>
+          )}
+          {data && data.items.length > 0 && (
+            <div className="mgrid results" style={{ opacity: loading ? 0.6 : 1 }}>
+              {data.items.map((p, i) => (
+                <MatchCard key={p.id} p={p} actions={canAct} style={{ animationDelay: `${Math.min(i, 8) * 0.05}s` }}
+                  shortlisted={shortlist.has(p.id)} onShortlist={() => toggleShortlist(p)}
+                  sent={sent.has(p.id)} onInterest={() => sendInterest(p.id, () => setSent(new Set([...sent, p.id])))} />
+              ))}
+            </div>
+          )}
+          {data && <Pager page={data.page} pages={data.pages} onPage={(n) => { update({ page: n }); window.scrollTo({ top: 0 }); }} />}
+        </section>
+      </div>
 
       {saving !== null && (
         <Modal title="Save this search" onClose={() => setSaving(null)}>

@@ -12,12 +12,16 @@ import Plans from './pages/Plans';
 import ProfileView from './pages/ProfileView';
 import Search from './pages/Search';
 import { About, Contact, Help, NotFound, Privacy, Safety, Stories, Terms } from './pages/Static';
-import '@fontsource/rozha-one/400.css';
+import '@fontsource/lexend/400.css';
+import '@fontsource/lexend/500.css';
+import '@fontsource/lexend/600.css';
+import '@fontsource/lato/400.css';
+import '@fontsource/lato/700.css';
+import '@fontsource/jetbrains-mono/700.css';
 import '@fontsource/mukta/400.css';
-import '@fontsource/mukta/500.css';
-import '@fontsource/mukta/600.css';
 import '@fontsource/mukta/700.css';
 import './styles.css';
+import './theme.css';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
